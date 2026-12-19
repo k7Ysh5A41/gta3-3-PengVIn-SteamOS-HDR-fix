@@ -1,0 +1,17 @@
+{
+  "file_format_version": "1.2.0",
+  "layer": {
+    "name": "VK_LAYER_PV_X71QN",
+    "type": "GLOBAL",
+    "library_path": "./libX71QN.so",
+    "api_version": "1.4.0",
+    "implementation_version": "12",
+    "description": "PengVIn X71QN HDR R12",
+    "enable_environment": {
+      "PV_X71QN_HDR": "1"
+    },
+    "disable_environment": {
+      "PV_X71QN_SKIP": "1"
+    }
+  }
+}

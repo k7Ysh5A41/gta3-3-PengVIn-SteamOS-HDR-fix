@@ -1,0 +1,6 @@
+*.so
+*.spv
+src/masks.h
+src/matrix.h
+src/variants.h
+__pycache__/
