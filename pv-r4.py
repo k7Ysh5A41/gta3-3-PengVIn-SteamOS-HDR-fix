@@ -1,16 +1,16 @@
-# PV-R12 native
+# PV-R13.1 native
 import ctypes as C, os, subprocess, signal, time, fcntl, sys, re, tempfile, shutil
 from pathlib import Path
 home=Path.home()
 base=home/'.local/share/PengVIn/native-r3'
 standalone=sys.argv[1:2]==['--standalone']
 native=base/'launch.sh'
-layer_dir=base/'x71qn-r12'
+layer_dir=base/'x71qn-r13.1'
 if standalone:
-    base=home/'.local/share/PengVIn/hdr-r12'
+    base=home/'.local/share/PengVIn/hdr-r13'
     layer_dir=Path(__file__).resolve().parent
 dest=Path(os.environ['PV_HDR_LOG_DIR']) if os.environ.get('PV_HDR_LOG_DIR') else None
-out=home/'PV-R12.log'
+out=home/'PV-R13.log'
 def value(p):
     try:return p.read_text().strip()
     except OSError:return '?'
@@ -86,7 +86,7 @@ class Reader:
                 self.report(mode)
                 self.last['cs']=cs
                 note('PV output='+{1:'HDR10',0:'SDR',-1:'unknown'}[mode]+' '+line[line.index('title swapchain recreated'):][:200])
-        for tag in ('HDR mode:','HDR10 probe:','HDR: display luminance','HDR10 swapchain metadata','HardwareMonitor 1.7 loaded'):
+        for tag in ('HDR mode:','HDR10 probe:','HDR: display luminance','HDR10 swapchain metadata','HardwareMonitor 1.8 loaded'):
             if tag in line:
                 msg=line[line.index(tag):][:4096]
                 if msg!=self.last.get(tag):note(msg);self.last[tag]=msg
@@ -425,7 +425,8 @@ class Control:
         self.scene_status=-1
         self.ui_status=-1
         self.pos=0;self.next_check=0;self.prev='';self.ref=None;self.before=-1
-        self.env=dict(os.environ,PV_R4_STATUS=str(status),PV_R4_SWITCH='1',PV_HDR_PROFILE=str(base/'hdr-r12.profile'))
+        self.env=dict(os.environ,PV_R4_STATUS=str(status),PV_R4_SWITCH='1',PV_HDR_PROFILE=str(base/'hdr-r13.profile'))
+        self.env.update(PV_REC_PROFILE=str(base/'record-r13.profile'),PV_HDR_PREVIOUS=str(base/'hdr-r12.profile'))
         self.env.pop('PV_R7_GS_METADATA',None)
         replace(status/'pv-mode',2)
         try:self.record('startup',x,False)
@@ -440,7 +441,7 @@ class Control:
             self.layer_pos+=len(raw)
         if not raw:return
         for line in raw.decode('utf8','replace').splitlines():
-            note('R12 '+line[:300])
+            note('R13 '+line[:300])
             m=re.match(r'^scene status=(-1|[0-4]) ',line)
             if m:self.scene_status=int(m[1])
             m=re.match(r'^ui white=(-?[0-9]+)',line)
@@ -468,9 +469,9 @@ class Control:
                 var='VK_ADD_IMPLICIT_LAYER_PATH'
                 self.env[var]=os.pathsep.join(filter(None,[folder,self.env.get(var)]))
                 self.env.update(PV_X71_SESSION=str(self.status),PV_X71QN_HDR='1')
-                note('R12 matching X71QN startup metadata on DP-1, native layer requested')
+                note('R13 matching X71QN startup metadata on DP-1, native layer requested')
             else:
-                note('R12 no matching DP-1 HDR game session, using original')
+                note('R13 no matching DP-1 HDR game session, using original')
                 replace(self.status/'pv-matrix',2)
         ok=self.status/'panel-ok'
         if self.matches and signal_code(s)==1 and re.search(r'^card[0-9]+-DP-1 connected enabled .*Colorspace=BT2020_RGB .*EOTF=2 ',s,re.M):
@@ -507,13 +508,21 @@ def run(status):
         nonlocal stopped
         stopped=sig
     for sig in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP):signal.signal(sig,stop)
-    note('Native R12 kernel '+os.uname().release+' display='+str(os.getenv('DISPLAY')))
+    note('Native R13 kernel '+os.uname().release+' display='+str(os.getenv('DISPLAY')))
     x=snapshot('wait')
     note('preflight '+str(x))
     modes=Control(status,x)
     rc=None
+    recorder=None
     try:
         if stopped:return 128+stopped
+        try:
+            record_log=home/'PV-Recording.log'
+            if not record_log.is_symlink():
+                with record_log.open('w') as rlog:
+                    recorder=subprocess.Popen(['/usr/bin/python3','-I','-u',str(layer_dir/'recorder.py'),str(status)],
+                        stdout=rlog,stderr=subprocess.STDOUT,start_new_session=True)
+        except OSError as e:note('recorder unavailable '+str(e))
         child=modes.launch(lambda:stopped)
         if child is None:return 128+stopped if stopped else 1
         last=None
@@ -536,8 +545,16 @@ def run(status):
             if rc is not None:return rc
             time.sleep(.5)
     finally:
+        if recorder:
+            (status/'rec-quit').touch()
+            try:recorder.wait(timeout=16)
+            except subprocess.TimeoutExpired:
+                recorder.terminate()
+                try:recorder.wait(timeout=6)
+                except subprocess.TimeoutExpired:recorder.kill();recorder.wait()
+            note('recorder exit '+str(recorder.returncode))
         modes.read_layer(True)
-        if not modes.layer_pos:note('R12 no Vulkan layer session seen')
+        if not modes.layer_pos:note('R13 no Vulkan layer session seen')
         note('End rc='+str(rc)+' signal='+str(stopped));sync_log()
 
 if __name__=='__main__':
@@ -548,9 +565,11 @@ if __name__=='__main__':
     with out.open('a+') as log:
         fcntl.flock(log,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if log.tell():
-            prev=home/'PV-R12-previous.log'
+            prev=home/'PV-R13-previous.log'
             replace(prev,out.read_text(errors='replace')[-262144:])
             sync_log(prev)
         log.truncate(0)
-        with tempfile.TemporaryDirectory(dir=base,prefix='status-') as tmp:
+        runtime=Path('/run/user')/str(os.getuid())
+        if not runtime.is_dir() or not os.access(runtime,os.W_OK):runtime=base
+        with tempfile.TemporaryDirectory(dir=runtime,prefix='pv-status-') as tmp:
             sys.exit(run(Path(tmp)))

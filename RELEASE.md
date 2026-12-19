@@ -1,11 +1,9 @@
-## X71QN 中文 HDR 设置面板
+# R13.1 离线版
 
-下载 **PV-X71QN-R12.zip**。已安装 R11 的用户请退出 PV，在 SteamOS 桌面解压后执行 `bash Install.sh`，继续使用原来的 PV HDR Test。回退使用 `bash Install.sh --restore`。
+主键盘反斜杠键 `\` 开关右下角面板，主键盘 6 开始录制，7 停止。主键盘 0、9、F7 和 F8 不再单独绑定。保留 Ctrl+0、Shift+0 和 Alt+0。
 
-- F7 打开两页共 20 项调节，方向键修改，PgUp / PgDn 翻页，Enter 保存，Home 恢复 R11 调色默认值。
-- 默认保留 X71QN 矩阵、350 nit 场景纸白、420 nit 峰值与 PV 原 UI 亮度。保留 0、Ctrl+0、Shift+0、Alt+0。
-- 支持七种显示端曲线和独立 SDR UI 调节。未移植 PsychoV35、内部 LUT 和游戏原生暗角移除。默认日志位于主目录，跨分区导出改为可选。
-- 目标为 SteamOS 游戏模式、原生 PengVIn、RX 6950 XT、X71QN 接 DP-1。其他配置可能无法启用。
-- 已验证 SPIR-V、软件 Vulkan 渲染回读、中文面板操作和 R11 升级回退。R12 尚待目标硬件实测。
+左侧显示硬件数据，右侧用 PgUp / PgDn 切换 HDR 与录制参数。录制默认设置为 3840×2160、60 FPS、150 Mbps、HEVC Main10、BT.2020 PQ、双声道 AAC、MKV。请检查第 3 页的 PV 实际输入分辨率。录制分辨率与游戏渲染分辨率分别设置。
 
-安装、构建和限制详见仓库 README。
+支持从 R11、R12 或 R13 直接升级。关掉游戏并解压，进入安装包目录运行 `bash Install.sh`。自动检查并按需补装私有 FFmpeg 及 ffprobe，同时预检本机硬编与音频。无须更改 Steam 快捷方式。
+
+已进行软件 Vulkan 取帧、10 位像素校验、模拟音视频封装以及升级回退测试。尚未验证 RX 6950 XT 在实际游戏负载下的编码吞吐和长时间音画同步。

@@ -1,32 +1,38 @@
-name: Publish PengVIn HDR
+name: Verify PengVIn HDR recording package
 on:
   push:
     branches: [main]
-    paths: [VERSION]
+    paths: [VERSION, 'dist/**', 'src/**', 'tests/**', '*.py', '*.sh', '.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
-  publish:
+  verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check package against source and test packaged panel
+      - name: Verify offline archive and test packaged panel
         run: |
           set -euo pipefail
+          python3 prepare.py
           sha256sum -c dist/SHA256SUMS
-          python3 package.py --verify
-          unzip -q dist/PV-X71QN-R12.zip -d "$RUNNER_TEMP/check"
-          bash "$RUNNER_TEMP/check/PV-X71QN-R12/src/test.sh"
-      - name: Publish the verified archive
+          unzip -q dist/PV-X71QN-R13.1.zip -d "$RUNNER_TEMP/check"
+          bash "$RUNNER_TEMP/check/PV-X71QN-R13.1/src/test.sh"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PengVIn-HDR-R13.1
+          path: |
+            dist/PV-X71QN-R13.1.zip
+            dist/SHA256SUMS
+      - name: Publish stable versions only
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag=$(cat VERSION)
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release create "$tag" --target "$GITHUB_SHA" --title "PengVIn SteamOS HDR Fix $tag · R12" --notes-file RELEASE.md dist/PV-X71QN-R12.zip dist/SHA256SUMS
-          gh release view "$tag" --json url,assets
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "PengVIn SteamOS HDR Fix $tag" --notes-file RELEASE.md dist/PV-X71QN-R13.1.zip dist/SHA256SUMS
+          fi

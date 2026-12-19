@@ -1,12 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-static void panel(const Sample *s,const Tuning *t,int sel,int state){
-    memset(pixels,0,sizeof pixels);
+static void panel(const Sample *s,const Tuning *t,const RecOptions *pref,int sel,int state){
+
     int page=sel/10;
-    stamp(title[page],17,6,FG);right(title[2+page],W-16,6,AQUA);
+    stamp(title[page],17,6,FG);right(title[3+page],W-16,6,AQUA);
     stamp(tips[6],17,40,DIM);
     right(param[s->light<0?10:s->light==0?9:11],W-16,40,s->light>0?AQUA:DIM);
     bar(18,83,W-36,1,0x41526a);
-    for(int j=0;j<10;j++){
+    if(page==2){
+        for(int j=0;j<5;j++){
+            int y=91+j*42,v=pref->val[j];
+            if(sel==20+j){bar(9,y,W-18,40,0x183e52);bar(10,y+4,3,32,AQUA);}
+            stamp(recField[j],20,y,sel==20+j?AQUA:LABEL);
+            char val[28];snprintf(val,sizeof val,"%d",v);
+            if(j==0)right(recText[v],W-20,y,FG);
+            else if(j<=2)number(val,right(recText[4+j],W-20,y,DIM),y,FG);
+            else right(recText[(j==3?7:9)+v],W-20,y,FG);
+        }
+        bar(18,308,W-36,1,0x41526a);
+        for(int i=0;i<4;i++)stamp(recField[5+i],18,316+i*40,DIM);
+        right(recText[3],W-18,316,AQUA);
+        char buf[40];
+        if(s->rec[5])snprintf(buf,sizeof buf,"%dx%d",s->rec[5],s->rec[6]);else strcpy(buf,"--");
+        number(buf,W-18,356,FG);
+        snprintf(buf,sizeof buf,"%d",s->rec[3]);number(buf,W-18,396,FG);
+        if(s->rec[4]>=0)snprintf(buf,sizeof buf,"%d",s->rec[4]);else strcpy(buf,"--");
+        number(buf,right(units[1],W-18,436,DIM),436,FG);
+        stamp(recText[11],18,472,SKY);
+    }else for(int j=0;j<10;j++){
         int i=page*10+j,y=91+j*42,v=t->v[i];
         bool focus=i==sel;
         if(focus){
@@ -33,7 +53,7 @@ static void panel(const Sample *s,const Tuning *t,int sel,int state){
         }
     }
     stamp(tips[0],17,511,LABEL);
-    stamp(tips[1],17,539,LABEL);
+    stamp(tips[page==2?10:1],17,539,LABEL);
     stamp(tips[2],17,567,LABEL);
     if(state==3) stamp(tips[9],17,596,0xffb07d);
     else{

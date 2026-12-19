@@ -4,3 +4,9 @@ src/masks.h
 src/matrix.h
 src/variants.h
 __pycache__/
+
+src/p010.h
+dist/PV-X71QN-R13.1.zip
+media/ffmpeg_7.1.6.orig.tar.xz
+media/ffmpeg
+media/ffprobe

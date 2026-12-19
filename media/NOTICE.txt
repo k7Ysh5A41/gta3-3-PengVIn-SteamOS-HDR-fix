@@ -1,0 +1,9 @@
+The separate ffmpeg and ffprobe executables are from FFmpeg 7.1.6.
+Copyright (c) the FFmpeg developers. https://ffmpeg.org/
+License: GNU Lesser General Public License version 2.1 or later.
+The unmodified corresponding source, license text and build script are included in this directory.
+Source: https://deb.debian.org/debian/pool/main/f/ffmpeg/ffmpeg_7.1.6.orig.tar.xz
+SHA256 d1406dea139dba8b99409d78222272fe25fe30cc5dad7e11c70874f45e4ed17f
+To rebuild, run bash build.sh. The result is build/ffmpeg and build/ffprobe.
+The programs dynamically use system libva, libva-drm, libpulse, libc and libm.
+These limited builds are intended for PengVIn HDR recording only.

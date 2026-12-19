@@ -16,9 +16,9 @@
 #define ROOT ""
 #endif
 enum { CPU, RAM, VRAM, MEMTEMP, HOT, FAN, ROWS };
-typedef struct { long long value[ROWS], total[3]; int pwm,mode,hdr,test,signal,next,hz,gamut,pq,light,ui; } Sample;
+typedef struct { long long value[ROWS], total[3]; int pwm,mode,hdr,test,signal,next,hz,gamut,pq,light,ui,rec[7]; } Sample;
 typedef struct { unsigned long long ticks, idle; } Cpu;
-static const Sample empty = {{-1,-1,-1,-1,-1,-1},{1000,-1,-1},-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+static const Sample empty = {{-1,-1,-1,-1,-1,-1},{1000,-1,-1},-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,{-1,0,0,0,-1,0,0}};
 
 static bool read_line(const char *dir, const char *key, char *buf, size_t cap) {
     char path[512];
@@ -123,6 +123,11 @@ static Sample sample(Cpu *prev) {
         s.test=num(folder,"pv-mode");
         s.gamut=num(folder,"pv-matrix");
         s.pq=num(folder,"pv-pq");
+        char row[192];
+        if(read_line(folder,"rec-status",row,sizeof row)){
+            int *v=s.rec;
+            if(sscanf(row,"%d%d%d%d%d%d%d",v,v+1,v+2,v+3,v+4,v+5,v+6)!=7)v[0]=-1;
+        }
         s.ui=num(folder,"pv-ui");
         s.light=num(folder,"pv-scene");
         s.hz=num(folder,"pv-hz");
@@ -137,7 +142,7 @@ static Sample sample(Cpu *prev) {
 static pthread_t worker;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake;
-static bool shown,done,controls;
+static bool done,controls;
 static unsigned pending;
 static void send_steps(const char *name,unsigned n) {
     const char *folder=getenv("PV_R4_STATUS");
@@ -159,12 +164,15 @@ static void *loop(void *arg) {
     (void)arg;
     pthread_mutex_lock(&lock);
     for(;;) {
-        while(!shown && !menu && !done && !pending && !dirty) pthread_cond_wait(&wake,&lock);
-        if(pending||dirty){
+        while(!menu && !done && !pending && !dirty && !recCommand) pthread_cond_wait(&wake,&lock);
+        if(pending||dirty||recCommand){
+            int cmd=recCommand;recCommand=0;
+            RecOptions opts=recPrefs,req=queuedPrefs;
             unsigned steps=pending%2;pending=0;
             bool writeNow=dirty,save=request_save;
             Tuning t=tuning;dirty=request_save=false;
             pthread_mutex_unlock(&lock);
+            if(cmd)recWrite(getenv("PV_R4_STATUS"),++recSeq,cmd,req);
             if(steps)send_steps("steps",steps);
             bool ok=true,disk=true;
             if(writeNow){
@@ -172,7 +180,7 @@ static void *loop(void *arg) {
                 ok=dir&&snprintf(path,sizeof path,"%s/tuning",dir)<(int)sizeof path&&save_tune(path,t);
                 if(save){
                     t.v[PATTERN]=0;
-                    disk=save_tune(getenv("PV_HDR_PROFILE"),t);
+                    disk=save_tune(getenv("PV_HDR_PROFILE"),t)&&save_bytes(getenv("PV_REC_PROFILE"),&opts,sizeof opts);
                 }
             }
             pthread_mutex_lock(&lock);
@@ -181,24 +189,24 @@ static void *loop(void *arg) {
                 else if(save)saved=disk?0:2;
                 ++revision;
             }
-            if(dirty||pending)continue;
+            if(dirty||pending||recCommand)continue;
         }
         if(done)break;
         unsigned long id=generation;
         Cpu prev={0};
         int delay=300;
-        while(!done && (shown||menu) && generation==id) {
+        while(!done && menu && generation==id) {
             pthread_mutex_unlock(&lock);
             Sample s=sample(&prev);
             pthread_mutex_lock(&lock);
-            if(done || !(shown||menu) || generation!=id) break;
+            if(done || !menu || generation!=id) break;
             latest=s; ++revision;
             struct timespec t;
             clock_gettime(CLOCK_MONOTONIC,&t);
             t.tv_nsec+=delay*1000000L;
             t.tv_sec+=t.tv_nsec/1000000000L;
             t.tv_nsec%=1000000000L;
-            delay=1000;
+            delay=500;
             while(!done && generation==id && !pthread_cond_timedwait(&wake,&lock,&t)) {}
         }
     }
@@ -231,25 +239,17 @@ static bool key(uintptr_t user,uint8_t vk,bool down,uint16_t repeat,uint8_t mods
         }
         return true;
     }
-    if(mods) return false;
-    if(down && !repeat) {
-        pthread_mutex_lock(&lock);
-        shown=!shown;
-        latest=empty;
-        ++generation; ++revision;
-        pthread_cond_signal(&wake);
-        pthread_mutex_unlock(&lock);
-    }
-    return true;
+    return false;
 }
 
 // One transparent texture, updated only when the displayed sample changes.
-enum { W=402, H=637, FG=0xf8fbff, LABEL=0xd4e2f2, DIM=0xa8bdd4,
+enum { W=402, CW=816, H=714, FG=0xf8fbff, LABEL=0xd4e2f2, DIM=0xa8bdd4,
        AQUA=0x50edd1, SKY=0x6dbaff, LILAC=0xb8a1ff };
-static unsigned char pixels[H][W][4];
+static unsigned char pixels[H][CW][4];
+static int column;
 static void put(int x,int y,unsigned rgb,unsigned alpha) {
     if((unsigned)x>=W || (unsigned)y>=H || !alpha) return;
-    unsigned char *p=pixels[y][x];
+    unsigned char *p=pixels[y][x+column];
     p[0]=rgb>>16; p[1]=rgb>>8; p[2]=rgb; p[3]=alpha;
 }
 static void bar(int x,int y,int w,int h,unsigned rgb) {
@@ -265,7 +265,7 @@ static int right(Label l,int x,int y,unsigned rgb) {
 }
 static int number(const char *s,int x,int y,unsigned rgb) {
     for(int i=(int)strlen(s)-1;i>=0;i--) {
-        Label g=digits[s[i]=='.'?10:s[i]=='-'?11:s[i]-'0'];
+        Label g=digits[s[i]=='.'?10:s[i]=='-'?11:s[i]==':'?12:s[i]=='x'?13:s[i]-'0'];
         x-=g.w-4;
         stamp(g,x-2,y,rgb);
     }
@@ -284,7 +284,8 @@ static void format(const Sample *s,int i,char a[32],char b[32]) {
     if((i==RAM || i==VRAM) && t>0) decimal(b,(long long)(t*(10.0/1073741824.0)+0.5));
 }
 #include "panel.inc"
-static void paint(const Sample *s,const Tuning *t) {
+static void paint(const Sample *s,const Tuning *t,const RecOptions *pref,int sel,int state) {
+    column=0;
     memset(pixels,0,sizeof pixels);
     unsigned accents[]={AQUA,SKY,LILAC};
     int unit[]={0,1,1,2,2,3};
@@ -337,6 +338,20 @@ static void paint(const Sample *s,const Tuning *t) {
             }
         }
     }
+    bar(400,14,2,606,0x30415b);
+    bar(18,635,W-18,1,0x41526a);
+    int status=s->rec[0];
+    if(status<0||status>13)status=12;
+    stamp(recState[status],18,647,status==2?0xff827c:status>=5?0xffcb82:AQUA);
+    right(recText[12],W-14,647,FG);
+    column=CW-W;
+    panel(s,t,pref,sel,state);
+    bar(0,635,W-18,1,0x41526a);
+    char elapsed[64],mb[32];int secs=s->rec[1];
+    snprintf(elapsed,sizeof elapsed,"%02d:%02d:%02d",secs/3600,secs/60%60,secs%60);
+    stamp(recText[13],15,647,LABEL);number(elapsed,205,647,FG);
+    decimal(mb,s->rec[2]);number(mb,right(recText[6],W-14,647,DIM),647,AQUA);
+    column=0;
 }
 static void fallback(const pengvin_overlay_t *o,const Sample *s,float x,float y,float scale) {
     if(!o->text) return;
@@ -364,25 +379,25 @@ static void draw(uintptr_t user,const pengvin_overlay_t *o) {
     (void)user;
     if(!o || o->size<offsetof(pengvin_overlay_t,image_add) || o->width<1 || o->height<1) return;
     pthread_mutex_lock(&lock);
-    bool active=shown||menu,edit=menu;Tuning t=tuning;int sel=cursor,state=saved;
+    bool active=menu;RecOptions pref=recPrefs;Tuning t=tuning;int sel=cursor,state=saved;
     Sample s=latest;
     unsigned long rev=revision;
     pthread_mutex_unlock(&lock);
     if(!active) { if(canvas) drop(o); return; }
     float z=o->height/1440.f;
     if(z<.75f) z=.75f;
-    if(z*(W+40)>o->width) z=o->width/(W+40);
-    if(z*(H+40)>o->height) z=o->height/(H+40);
-    float x=20*z,y=20*z;
-    if(o->rect) o->rect(o->ctx,x,y,W*z,H*z,.032f,.055f,.095f,.91f,12*z);
+    if(z*(CW+40)>o->width) z=(float)o->width/(CW+40);
+    if(z*(H+40)>o->height) z=(float)o->height/(H+40);
+    float x=o->width-(CW+20)*z,y=o->height-(H+20)*z;
+    if(o->rect) o->rect(o->ctx,x,y,CW*z,H*z,.032f,.055f,.095f,.91f,12*z);
     if(o->canvas_create && o->canvas_update && o->canvas_draw && o->canvas_destroy) {
-        if(!canvas) canvas=o->canvas_create(o->ctx,W,H);
+        if(!canvas) canvas=o->canvas_create(o->ctx,CW,H);
         if(canvas && uploaded!=rev) {
-            if(edit)panel(&s,&t,sel,state);else paint(&s,&t);
-            if(o->canvas_update(o->ctx,canvas,&pixels[0][0][0],sizeof pixels,W*4)) uploaded=rev;
+            paint(&s,&t,&pref,sel,state);
+            if(o->canvas_update(o->ctx,canvas,&pixels[0][0][0],sizeof pixels,CW*4)) uploaded=rev;
             else drop(o);
         }
-        if(canvas && o->canvas_draw(o->ctx,canvas,x,y,W*z,H*z,1,1,1,1)) return;
+        if(canvas && o->canvas_draw(o->ctx,canvas,x,y,CW*z,H*z,1,1,1,1)) return;
         drop(o);
     }
     fallback(o,&s,x,y,z);
@@ -405,7 +420,9 @@ bool pengvin_mod_entry(const pengvin_host_api_t *host,pengvin_mod_callbacks_t *c
     tuning=baseline;
     const char *profile=getenv("PV_HDR_PROFILE");
     saved=profile&&loadTune(profile,&tuning)?0:1;
-    tuning.v[PATTERN]=0;dirty=controls; shown=done=false; generation=revision=uploaded=canvas=0; latest=empty;
+    const char *prev=getenv("PV_HDR_PREVIOUS");
+    if(saved&&prev&&loadTune(prev,&tuning))saved=0;
+    tuning.v[PATTERN]=0;dirty=controls; done=false;recSeq=recCommand=0;loadRecordOptions(); generation=revision=uploaded=canvas=0; latest=empty;
     pthread_condattr_t attr;
     if(pthread_condattr_init(&attr)) return false;
     int err=pthread_condattr_setclock(&attr,CLOCK_MONOTONIC);
@@ -418,7 +435,7 @@ bool pengvin_mod_entry(const pengvin_host_api_t *host,pengvin_mod_callbacks_t *c
     }
     *cb=(pengvin_mod_callbacks_t){.size=sizeof(*cb),.overlay=draw,.on_key=key,.shutdown=finish};
     if(host->log) {
-        static const char msg[]="HardwareMonitor 1.7 loaded | 0: toggle | AMD 1002:73a5";
+        static const char msg[]="HardwareMonitor 1.8 loaded | Backslash: panel, 6: start, 7: stop | AMD 1002:73a5";
         host->log(host->ctx,PENGVIN_LOG_INFO,(pengvin_utf8_t){(const uint8_t*)msg,sizeof(msg)-1});
     }
     return true;

@@ -22,7 +22,8 @@ echo amdgpu > "$hw/name"
 echo 2 > "$hw/pwm1_enable"
 echo 95 > "$hw/pwm1"
 export PV_R4_STATUS="$PWD"
-export PV_R4_SWITCH=1 PV_HDR_PROFILE="$PWD/profile"
+echo "2 126 1496 3 530 3840 2160" > rec-status
+export PV_REC_PROFILE="$PWD/rec-prefs" PV_R4_SWITCH=1 PV_HDR_PROFILE="$PWD/profile"
 touch steps
 echo 1 > pv-vrr
 echo 1699 > pv-hz

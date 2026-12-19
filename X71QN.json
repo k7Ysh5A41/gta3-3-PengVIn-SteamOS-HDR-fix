@@ -5,8 +5,8 @@
     "type": "GLOBAL",
     "library_path": "./libX71QN.so",
     "api_version": "1.4.0",
-    "implementation_version": "12",
-    "description": "PengVIn X71QN HDR R12",
+    "implementation_version": "13",
+    "description": "PengVIn X71QN HDR R13",
     "enable_environment": {
       "PV_X71QN_HDR": "1"
     },

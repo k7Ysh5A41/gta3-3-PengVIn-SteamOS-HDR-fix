@@ -1,36 +1,53 @@
-# PengVIn SteamOS HDR Fix · R12
+# PengVIn SteamOS HDR Fix · R13.1 离线版
 
-为原生 Linux PengVIn 的 SteamOS 游戏模式提供 X71QN 色域修正、场景亮度调节与中文面板。默认沿用 R11 的 Vanilla+、场景纸白 350 nit、峰值 420 nit、色相保持 75%，UI 亮度沿用 PV。设置里的亮度是渲染目标，面板不会改变显示器能力或系统 HDR 元数据。
+适用于原生 SteamOS 游戏模式下的 RX 6950 XT、X71QN 与 PengVIn。保留 R12 的场景调节与矩阵，新增进程内取帧、独立编码进程和统一的右下角面板。
 
-[下载发行包](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/releases/latest) · [发行说明](RELEASE.md)
+## 从 R11、R12 或 R13 升级
 
-## 从 R11 升级
-
-完全退出 PV，在 SteamOS 桌面模式将 **PV-X71QN-R12.zip** 解压到主目录。在含有 Install.sh 的目录打开终端运行
+1. 彻底退出 PV。在 SteamOS 桌面模式把压缩包解压到主目录。
+2. 在含 Install.sh 的目录打开终端，执行下面一条命令。安装后会自动检查本机 4K HEVC Main10 初始化和播放设备回环。检查只使用几帧合成画面，音频送往空输出，不保存声音。
+3. 回到游戏模式，继续启动已有的 PV HDR Test。保留正常的 HDR 和系统色彩管理设置。
 
 ```bash
 bash Install.sh
 ```
 
-返回游戏模式，使用原来的 **PV HDR Test**，保持系统 HDR 和色彩管理开启。进游戏后按主键盘 **0**，检查 HDR10、PQ + BT.2020、X71QN 矩阵与场景纸白。按 **F7** 打开设置。无需 sudo，无需另建 Steam 条目。源代码自动归档不含编译好的插件。
+不需要 sudo、Proton、Distrobox 或 Flatpak。安装器只接受未修改的 R11、R12、R13 或本版文件。首次启用会读取原生 R12 已保存的调色配置，之后的 R13 设置另存。退出 PV 后执行 `bash Install.sh --restore` 恢复原版文件。回退保留录像与配置。
 
-退出 PV 后，在同一目录执行 `bash Install.sh --restore` 可恢复 R11。安装器检查 R11 文件和本包校验值，保留原插件清单及自定义文件。回退保留已保存的 R12 配置，R11 不读取它。
+## 右下角统一面板
 
-## 按键
+左栏始终显示 CPU、内存、显存、温度、风扇和 HDR 输出信息。右栏共三页，底栏显示录制状态、时长和文件平均码率估算。翻页不影响左栏。
 
-| 按键 | 功能 |
+| 操作 | 按键 |
 | --- | --- |
-| F7 | 打开或收起 HDR 设置，关闭时退出测试图 |
-| ↑ ↓ / ← → | 选择项目 / 实时调整，按住 Shift 加快调节 |
-| PgUp / PgDn | 切换两页 |
-| Backspace / Home | 重置当前项 / 恢复 R11 的亮度调色默认值 |
-| Enter | 保存当前调节，下次启动自动读取。测试图和矩阵切换不保存 |
-| 主键盘 0 | 显示或隐藏硬件监控 |
-| Ctrl + 0 | 独立切换 X71QN 矩阵 |
-| Shift + 0 | 暂停或恢复场景与独立 UI 调节 |
-| Alt + 0 | 循环场景纸白 250、300、350、390 nit，受峰值限制 |
+| 显示或隐藏面板 | 主键盘反斜杠 `\`，与竖线共用的键 |
+| 开始录制 / 停止并封装 | 主键盘 6 / 7，面板收起时也有效 |
+| 切换页 | PgUp / PgDn |
+| 选择 / 调节 | 上下 / 左右，按住 Shift 快调 |
+| 保存下次启动配置 | Enter |
+| 复位单项 / 当前分组 | Backspace / Home |
+| 临时切换矩阵 / 暂停 HDR 调色 / 循环纸白 | Ctrl+0 / Shift+0 / Alt+0 |
 
-面板前两页的方向键等操作仅在 F7 菜单打开时生效。修改后不按 Enter，设置只在本次运行有效。保存位置是 `~/.local/share/PengVIn/native-r3/hdr-r12.profile`。主目录日志为 `~/PV-R12.log`。如需导出日志，可将环境变量 `PV_HDR_LOG_DIR` 设为当前用户可写的绝对目录。默认只写本机。
+单按 0、9、F7、F8 不占用。部分其他插件也使用反斜杠，例如 Villain Wear 的 Quick Save Look，出现冲突时可在该插件中改键。
+
+## 录制步骤
+
+- 保持 DP-1 正常 HDR 输出。要从 4K 画面录制，在 Steam 游戏属性中允许 3840×2160，在 PV 的显示设置选择 3840×2160。以第 3 页的「PV 实际输入」为准。安装程序不会替你改系统分辨率或 PV 配置。PV 输出尺寸不代表游戏内每个渲染阶段的尺寸。
+- 打开第 3 页设定输出 1080p、1440p 或 2160p，帧率 30 或 60，目标码率 50–300 Mbps，默认 4K60、150 Mbps。16:9 源分辨率和录像不一致时会在 GPU 端缩放。若输入为 1440p，4K 文件只包含放大后的 1440p 细节。输入帧率不足时，固定帧率编码会重复画面。
+- 「修正前」是推荐的通用 HDR 录像设置。它保留场景调色及 UI，跳过 X71QN 专用的最后一步色域矩阵。「跟随显示」包含当前启用的矩阵。两者均在 Gamescope 和显示器处理之前取帧，PV 已绘制的面板也会录进去。收起面板再按 6 可得到干净画面。
+- 声音默认录制当前系统播放设备的回环，包括游戏和其他应用的声音。不会打开麦克风。编码为双声道 AAC 48 kHz、320 kbps。也可以在第 3 页关闭声音。第 3 页的参数在下一次开始录制时生效。
+- 按 6 开始，重复按 6 不会重开文件。按 7 结束，等状态变为「已保存录像」再退出。录像中途切分辨率、HDR 断开、剩余空间低于 2 GiB 或编码长时间不响应会提前停止。建议先录十秒试播。150 Mbps 每分钟约 1.13 GB。
+- 视频格式为 MKV、HEVC Main10、BT.2020 非恒定亮度、PQ、10 位有限范围。不会把 420 nit 调色目标伪装成实测 MaxCLL / MaxFALL。若有 ffprobe，封装后还会验证帧尺寸、颜色标签、位深与所选音轨。异常文件保留为 .partial.mkv。
+
+## 保存位置与检查
+
+默认目录为 `~/Videos/PengVIn/`。想存到其他盘，请先在 Dolphin 挂载该盘并创建目录。运行 `bash Check.sh --output "/已存在的绝对目录"` 保存路径。执行 `bash Check.sh --output default` 恢复默认。路径配置位于 `~/.config/PengVIn/recording-r13.txt`。使用跨系统分区前确认它可写、容量充足，录制时不要卸载。
+
+离线包自带 FFmpeg 7.1.6 和 ffprobe。安装时先检查现有工具。如果没有或缺少必要功能，就把专用版安装到 `~/.local/share/PengVIn/native-r3/x71qn-r13.1/`。它们只供此启动器调用，系统软件和其他程序的 PATH 不变。专用版支持 HEVC VAAPI、P010、HDR 标记、Matroska、AAC 和 PulseAudio 系统声音输入。需保留系统提供的 libva.so.2、libva-drm.so.2、libpulse.so.0 和 AMD Mesa 硬编驱动。
+
+若已有的 FFmpeg 通过功能检查却在运行时失败，可退出 PV 后执行 `bash Install.sh --bundled` 强制启用随包版本。运行 `bash Check.sh` 可单独复检。若只提示声音回环不可用，可先在第三页关闭声音试录。若提示缺少渲染节点或硬编初始化失败，需检查本机显卡、驱动和访问权限。检查使用六帧 4K 合成画面，不能测出游戏实际能否维持每秒 60 帧。
+
+故障日志为 `~/PV-R13.log` 和 `~/PV-Recording.log`，在下次启动前复制。若出现「未匹配 HDR」，检查 DP-1、游戏模式、HDR 和 PV 实际输入。若发生「编码或音频失败」，可在第 3 页关闭声音，重新按 6 排查。若丢帧持续增加，尝试 4K30 或 1440p60。录制使用三帧异步读回，需额外显存和内存带宽。丢帧计数包含读回队列拥塞及 FFmpeg 报告的丢帧，不含游戏本身未生成的帧。
 
 ## 调节范围
 
@@ -56,7 +73,7 @@ bash Install.sh
 bash Launch.sh /绝对路径/原生PV程序 [原启动参数...]
 ```
 
-独立入口的设置保存在 `~/.local/share/PengVIn/hdr-r12/`。停用时恢复原启动命令并移除这次复制的插件或还原备份。此入口不改 Steam 库。尚未在目标主机验证此入口。
+独立入口的设置保存在 `~/.local/share/PengVIn/hdr-r13/`。停用时恢复原启动命令并移除这次复制的插件或还原备份。此入口不改 Steam 库。尚未在目标主机验证此入口。
 
 ## 从源码构建
 
@@ -66,6 +83,7 @@ bash Launch.sh /绝对路径/原生PV程序 [原启动参数...]
 bash src/build.sh
 bash src/build-layer.sh
 bash src/test.sh
+python3 tests/recording.py
 python3 package.py --build
 python3 package.py --verify
 ```
@@ -75,3 +93,7 @@ python3 package.py --verify
 ## 许可与来源
 
 GPL-3.0-or-later，详见 [LICENSE](LICENSE)。合成器生成器改编自 PengVIn 的 pengvin-vk compose.rs 和 compose/hdr.rs，并使用 PengVIn Native Mod SDK。色调曲线参考 sov87/hdr-larp v1.3.0 的 Vanilla+ 与 scene_rdx。相关上游声明见 [R12-NOTICES.txt](src/R12-NOTICES.txt)。面板使用 Noto Sans CJK SC 字形，见 [Noto-LICENSE.txt](src/Noto-LICENSE.txt)。不包含游戏资源、PV 主程序、ReShade 或 Windows 插件。
+
+## 随附的独立工具
+
+FFmpeg 与 ffprobe 采用 LGPL-2.1-or-later。media 目录含完整未修改的 FFmpeg 源码、授权文件、来源及构建脚本。使用 `bash media/build.sh` 可重新编译，生成的文件在 media/build。将重编译的 ffmpeg 和 ffprobe 复制到 media 后再运行打包命令。可独立替换私有目录中的这两个程序。换回随附版本后可使用原安装器进行校验和回退。

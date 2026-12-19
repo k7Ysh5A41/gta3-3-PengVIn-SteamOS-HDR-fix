@@ -1,20 +1,19 @@
-"""Rebuild the R12 installer checksums or verify the release against this tree."""
+"""Rebuild the R13 installer checksums or verify the release against this tree."""
 import hashlib, os, re, sys, zipfile
 from pathlib import Path as P
 os.chdir(P(__file__).resolve().parent)
-prefix='PV-X71QN-R12/'
-archive=P('dist/PV-X71QN-R12.zip')
+prefix='PV-X71QN-R13.1/'
+archive=P('dist/PV-X71QN-R13.1.zip')
 sums=archive.parent/'SHA256SUMS'
 installer=P('Install.sh')
-runtime=['libX71QN.so','X71QN.json','HardwareMonitor/HardwareMonitor.so','pv-r4.py']
-source=['LICENSE','README.md','RELEASE.md','VERSION','Launch.sh','Install.sh','HardwareMonitor/mod.toml','package.py']
-source+=sorted(str(p) for d in ('src','tests') for p in P(d).iterdir() if p.is_file() and p.name not in ('variants.h','masks.h','matrix.h','matrix.spv') and p.suffix in {'.py','.sh','.frag','.h','.comp','.rs','.cpp','.inc','.c','.txt'})
-old={'pv-r4.py':'3a52fb7af31c0c4edaf4a438ba7a2788a1f17e5b9958d32e98a534aa117e0c60',
-     'HardwareMonitor/HardwareMonitor.so':'454a55ea163d9e2a3bf219c0736549f4c0e096b3c4e6d166b158d0bfe627fc5e'}
+runtime=['media/ffmpeg','media/ffprobe','libX71QN.so','X71QN.json','HardwareMonitor/HardwareMonitor.so','pv-r4.py','recorder.py']
+source=['media/ffmpeg_7.1.6.orig.tar.xz','media/COPYING.LGPLv2.1','media/NOTICE.txt','media/build.sh','LICENSE','README.md','RELEASE.md','Check.sh','VERSION','Launch.sh','Install.sh','HardwareMonitor/mod.toml','package.py']
+source+=sorted(str(p) for d in ('src','tests') for p in P(d).iterdir() if p.is_file() and p.name not in ('p010.h','p010.spv','variants.h','masks.h','matrix.h','matrix.spv') and p.suffix in {'.py','.sh','.frag','.h','.comp','.rs','.cpp','.inc','.c','.txt'})
+old={'pv-r4.py': ('3a52fb7af31c0c4edaf4a438ba7a2788a1f17e5b9958d32e98a534aa117e0c60', 'e8e18b3d694a5a505eca7f94d6296bbd3a19b69b526058cabc0457ce5809a5c8', '8965a091133a1143aa19a0c320df14ebda0af77e61ed8901a595295c8a219e9c'), 'HardwareMonitor/HardwareMonitor.so': ('454a55ea163d9e2a3bf219c0736549f4c0e096b3c4e6d166b158d0bfe627fc5e', '67467149025643ad8a83bfa071c2f38aaf5e632d42e5e19c6f09e213cb2883a9', 'e5c90fb20a968201296126326b5533ad06fc4aef1797964bca3410b9fce4b448')}
 def sha(data):return hashlib.sha256(data).hexdigest()
 def table(data):
- targets=["folder/'libX71QN.so'","folder/'X71QN.json'","m/'HardwareMonitor.so'","dest"]
- return 'items=[\n'+''.join(f" ({target},'{name}',{mode},{old.get(name)!r},'{sha(data(name))}'),\n" for target,name,mode in zip(targets,runtime,['0o700','0o600','0o700','0o700']))+']'
+ targets=["folder/'ffmpeg'","folder/'ffprobe'","folder/'libX71QN.so'","folder/'X71QN.json'","m/'HardwareMonitor.so'","dest","folder/'recorder.py'"]
+ return 'items=[\n'+''.join(f" ({target},'{name}',{mode},{old.get(name)!r},'{sha(data(name))}'),\n" for target,name,mode in zip(targets,runtime,['0o700','0o700','0o700','0o600','0o700','0o700','0o600']))+']'
 def sums_text():return sha(archive.read_bytes())+'  '+str(archive)+'\n'
 if sys.argv[1:]==['--build']:
  archive.parent.mkdir(exist_ok=True)
@@ -26,7 +25,7 @@ elif sys.argv[1:]!=['--verify']:sys.exit('Use --build or --verify')
 with zipfile.ZipFile(archive) as z:
  assert sorted(z.namelist())==sorted(prefix+n for n in runtime+source+['src/masks.h'])
  assert sums.read_text()==sums_text()
- for name in source+['X71QN.json','pv-r4.py']:
+ for name in source+['X71QN.json','pv-r4.py','recorder.py']:
   assert z.read(prefix+name)==P(name).read_bytes(),name
  assert table(lambda name:z.read(prefix+name)) in installer.read_text()
  print('Verified',sums_text())
