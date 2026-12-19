@@ -1,11 +1,11 @@
-# PV-R13.1 native
+# PV-R13.2 native
 import ctypes as C, os, subprocess, signal, time, fcntl, sys, re, tempfile, shutil
 from pathlib import Path
 home=Path.home()
 base=home/'.local/share/PengVIn/native-r3'
 standalone=sys.argv[1:2]==['--standalone']
 native=base/'launch.sh'
-layer_dir=base/'x71qn-r13.1'
+layer_dir=base/'x71qn-r13.2'
 if standalone:
     base=home/'.local/share/PengVIn/hdr-r13'
     layer_dir=Path(__file__).resolve().parent

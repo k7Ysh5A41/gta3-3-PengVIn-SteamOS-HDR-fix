@@ -105,6 +105,7 @@ int main(int argc,char **argv) {
     assert(!cb.on_key(0,PENGVIN_VK_9,1,0,0));
     PRESS(OEM_5);PRESS(DOWN);PRESS(DOWN);PRESS(LEFT);PRESS(DOWN);PRESS(LEFT);PRESS(RETURN);
     PRESS(OEM_5);
+    PRESS(8);usleep(90000);assert(access("shot-request",F_OK)==0);
     PRESS(6);usleep(100000);
     char row[96];assert(read_line(".","rec-request",row,sizeof row));
     assert(strstr(row,"1 6 1 30 150 0 1"));

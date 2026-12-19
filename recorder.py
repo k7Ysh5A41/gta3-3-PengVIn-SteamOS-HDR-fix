@@ -258,7 +258,54 @@ class Session:
                 if self.out.exists() and duration>0:self.rate=round(self.out.stat().st_size*8/duration/1e5)
                 if now-self.began>12 and not frames:self.stop(10)
         if now-self.lastpub>=.4:self.report();self.lastpub=now
+class Snapshot:
+    def __init__(self,st):
+        self.st=st;self.proc=None;self.until=0
+    def tick(self,closing=False):
+        ready=self.st/'shot-ready';raw=self.st/'shot.raw'
+        status=self.st/'shot-status'
+        if self.proc is None:
+            if not ready.exists():
+                if self.until and time.monotonic()>self.until:
+                    self.until=0
+                    if ints(status) in ([2],[3]):publish(status,0)
+                return
+            try:
+                w,h,b=ints(ready)
+                if w*h>16776960 or b not in (0,1) or raw.stat().st_size!=4*w*h:raise ValueError('invalid RGB10')
+                folder=home/'Pictures/PengVIn'
+                folder.mkdir(parents=True,exist_ok=True,mode=0o700)
+                if shutil.disk_usage(folder).free<max(256*1024**2,20*w*h):raise OSError('insufficient space')
+                label=datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+                name=f'PV-{label}-{w}x{h}'
+                self.outputs=[folder/(name+ext) for ext in ('.jxr','.png')]
+                self.tmp=tempfile.TemporaryDirectory(dir=folder)
+                self.parts=[Path(self.tmp.name)/p.name for p in self.outputs]
+                exe=Path(__file__).resolve().parent/'pv-shot'
+                self.proc=sp.Popen([str(exe),str(w),str(h),str(b),str(raw),*map(str,self.parts)],start_new_session=True)
+                self.start=time.monotonic()
+            except (OSError,ValueError) as e:
+                log('snapshot failed',e);self.end(False);return
+        if closing or time.monotonic()-self.start>20:
+            try:self.proc.wait(timeout=8)
+            except sp.TimeoutExpired:self.proc.kill();self.proc.wait()
+        if self.proc.poll() is None:return
+        try:
+            if self.proc.returncode or any(p.stat().st_size<100 for p in self.parts):raise OSError('encoder error')
+            if any(p.exists() for p in self.outputs):raise OSError('duplicate name')
+            for src,dst in zip(self.parts,self.outputs):src.rename(dst)
+            log('snapshot saved',*self.outputs);self.end(True)
+        except OSError as e:log('snapshot failed',e);self.end(False)
+    def end(self,ok):
+        self.proc=None
+        if getattr(self,'tmp',None):self.tmp.cleanup();self.tmp=None
+        self.until=time.monotonic()+4
+        publish(self.st/'shot-status',2 if ok else 3)
+        (self.st/'shot-ready').unlink(missing_ok=True)
+        (self.st/'shot.raw').unlink(missing_ok=True)
+
 def serve(st):
+    snapshots=Snapshot(st)
     parent=os.getppid();s=Session(st)
     quit_now=[False]
     def handler(*args):quit_now[0]=True
@@ -266,6 +313,7 @@ def serve(st):
     try:
         while st.is_dir():
             closing=quit_now[0] or (st/'rec-quit').exists() or os.getppid()!=parent
+            snapshots.tick(closing)
             s.tick(closing)
             if closing and not s.proc:break
             time.sleep(.08)

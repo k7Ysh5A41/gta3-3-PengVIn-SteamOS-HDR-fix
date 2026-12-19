@@ -3,6 +3,7 @@
 static Tuning tuning;
 static int cursor,saved;
 static bool menu,dirty,request_save;
+static bool shotPending;
 static bool held[256];
 static bool save_bytes(const char *path,const void *data,size_t len){
     if(!path||!*path)return false;
@@ -38,7 +39,9 @@ static bool handle_menu(uint8_t vk,bool down,uint16_t repeat,uint8_t mods){
         bool consumed=held[vk];held[vk]=false;
         return consumed;
     }
-    if((vk==PENGVIN_VK_6||vk==PENGVIN_VK_7)&&!mods){
+    if(vk==PENGVIN_VK_8&&!mods){
+        if(!repeat&&!held[vk]){shotPending=true;++generation;pthread_cond_signal(&wake);}
+    }else if((vk==PENGVIN_VK_6||vk==PENGVIN_VK_7)&&!mods){
         if(!repeat&&!held[vk]){
             recCommand=vk==PENGVIN_VK_6?6:7;
             queuedPrefs=recPrefs;

@@ -40,21 +40,24 @@ cfg=tomllib.loads(conf.read_text()) if conf.exists() else {}
 mods=P(cfg.get('title',{}).get('mods') or P(os.getenv('XDG_DATA_HOME') or home/'.local/share')/'PengVIn/mods').expanduser()
 m=mods/'HardwareMonitor'
 check(m.is_absolute() and not m.is_symlink() and m.is_dir(),'未找到 R11 / R12 / R13 硬件监控插件。')
-folder=root/'x71qn-r13.1'
+folder=root/'x71qn-r13.2'
 check(not folder.is_symlink() and (not folder.exists() or folder.is_dir()),'目录异常')
 if arg=='install':
-    check(any(all((root/('x71qn-r'+ver)/n).is_file() for n in ('libX71QN.so','X71QN.json')) for ver in ('11','12','13')),'需要已安装的 R11、R12 或 R13。')
+    check(any(all((root/('x71qn-r'+ver)/n).is_file() for n in ('libX71QN.so','X71QN.json')) for ver in ('11','12','13','13.1')),'需要已安装的 R11、R12 或 R13。')
 items=[
+ (folder/'pv-shot','pv-shot',448,None,'b7e6b22be20e89e56b261b68037dbc34e686b664f8d10f134d227cebb8fe84a2'),
+ (folder/'libjpegxr.so.0','libjpegxr.so.0',384,None,'9f1ed8596834738d349b3320e99e39afd59a616e19035ee4d2062f655e16e630'),
+ (folder/'libjxrglue.so.0','libjxrglue.so.0',384,None,'db9439c648d9973d3c3d96269e27dd4dd5c0fbbb605d2ecfddaba2263ef63b4b'),
  (folder/'ffmpeg','media/ffmpeg',0o700,None,'b0e933ccb6ff525e28a2e0489b2d1e4a62bdfde421373cb0dcbd24cb9786e98f'),
  (folder/'ffprobe','media/ffprobe',0o700,None,'565e78d2f24fda3e5a1da038d02a91a51bfc9741fc3b17e792eb00d785695619'),
- (folder/'libX71QN.so','libX71QN.so',0o700,None,'91440c7f9955324060cc731ab206005db3c875e4d67739fe948ea7dc5e9dedad'),
+ (folder/'libX71QN.so','libX71QN.so',0o700,None,'8538ebc155ddbfb10b73920602e9ee36b370451e20bcbdf8de676d9ce3d8ae0d'),
  (folder/'X71QN.json','X71QN.json',0o600,None,'bb002bee472cbe95a3a776af0a8c5fffb3a816702f4b929abedf3b601e591cde'),
- (m/'HardwareMonitor.so','HardwareMonitor/HardwareMonitor.so',0o700,('454a55ea163d9e2a3bf219c0736549f4c0e096b3c4e6d166b158d0bfe627fc5e', '67467149025643ad8a83bfa071c2f38aaf5e632d42e5e19c6f09e213cb2883a9', 'e5c90fb20a968201296126326b5533ad06fc4aef1797964bca3410b9fce4b448'),'e5c90fb20a968201296126326b5533ad06fc4aef1797964bca3410b9fce4b448'),
- (dest,'pv-r4.py',0o700,('3a52fb7af31c0c4edaf4a438ba7a2788a1f17e5b9958d32e98a534aa117e0c60', 'e8e18b3d694a5a505eca7f94d6296bbd3a19b69b526058cabc0457ce5809a5c8', '8965a091133a1143aa19a0c320df14ebda0af77e61ed8901a595295c8a219e9c'),'9b1a44fc2f66651e15f1b44670039a5595c246e1fdb230f955f4be37d7352ed3'),
- (folder/'recorder.py','recorder.py',0o600,None,'3d390e447e3ea59aece4ba8efceba00193669bfe6aa88f7ab9ac94445c98f615'),
+ (m/'HardwareMonitor.so','HardwareMonitor/HardwareMonitor.so',0o700,('454a55ea163d9e2a3bf219c0736549f4c0e096b3c4e6d166b158d0bfe627fc5e', '67467149025643ad8a83bfa071c2f38aaf5e632d42e5e19c6f09e213cb2883a9', 'e5c90fb20a968201296126326b5533ad06fc4aef1797964bca3410b9fce4b448'),'b2076e05df8898f7f3e69157ded63afbccd809e0716ce3eddd0e79283e65857f'),
+ (dest,'pv-r4.py',0o700,('9b1a44fc2f66651e15f1b44670039a5595c246e1fdb230f955f4be37d7352ed3', '3a52fb7af31c0c4edaf4a438ba7a2788a1f17e5b9958d32e98a534aa117e0c60', 'e8e18b3d694a5a505eca7f94d6296bbd3a19b69b526058cabc0457ce5809a5c8', '8965a091133a1143aa19a0c320df14ebda0af77e61ed8901a595295c8a219e9c'),'18272f8d824390284f493756855e16ac2302efbbb4626c6b6cbf3c8c6d8fb110'),
+ (folder/'recorder.py','recorder.py',0o600,None,'08c576d4d94575cd7b12b3e84af7eb7882bd77e36488a24b2a10eea78e24b201'),
 ]
 if arg=='--restore':items.reverse()
-if folder.is_dir():check(all(k.name in ('libX71QN.so','X71QN.json','recorder.py','ffmpeg','ffprobe') for k in folder.iterdir()),'R13.1 目录有其他文件，未修改')
+if folder.is_dir():check(all(k.name in ('libX71QN.so','X71QN.json','recorder.py','ffmpeg','ffprobe','pv-shot','libjpegxr.so.0','libjxrglue.so.0') for k in folder.iterdir()),'R13.2 目录有其他文件，未修改')
 private=False
 if arg=='install':
     checks={src:new for _,src,_,_,new in items}
@@ -68,7 +71,7 @@ if arg=='install':
 jobs=[]
 for path,src,mode,old,new in items:
     if arg=='install' and src.startswith('media/') and not private:continue
-    backup=path.with_name(path.name+'.pre-r13.1')
+    backup=path.with_name(path.name+'.pre-r13.2')
     check(not path.is_symlink() and not backup.is_symlink(),'文件路径异常 '+str(path))
     if path.exists():check(path.is_file(),'文件路径异常 '+str(path))
     before=path.read_bytes() if path.exists() else None
@@ -76,7 +79,7 @@ for path,src,mode,old,new in items:
     if isinstance(old,tuple):
         old=next((v for v in old if v==(digest(backup.read_bytes()) if backup.is_file() else sha)),None)
         check(old is not None,'原版或备份校验失败 '+str(path))
-    check(sha in (old,new),'文件与 R11、R12、R13 或 R13.1 版本不匹配，已停止 '+str(path))
+    check(sha in (old,new),'文件与 R11、R12、R13、R13.1 或 R13.2 版本不匹配，已停止 '+str(path))
     if backup.exists():check(digest(backup.read_bytes())==old,'备份校验失败 '+str(backup))
     if arg=='--restore':
         if sha==old:continue
@@ -107,8 +110,8 @@ if arg=='--restore':
     if folder.exists() and not any(folder.iterdir()):folder.rmdir()
     print('已恢复升级前的原生启动器和监控面板。')
 else:
-    print('R13.1 已安装。回游戏模式启动已有的 PV HDR Test。')
-    print('反斜杠键打开右下角面板，6 开始录制，7 停止。日志 ~/PV-Recording.log。')
+    print('R13.2 已安装。回游戏模式启动已有的 PV HDR Test。')
+    print('反斜杠键打开右下角面板，6 开始录制，7 停止，8 截图。日志 ~/PV-Recording.log。')
     print('正在检查硬件编码和音频。检查失败不会撤销已完成的安装。')
     try:
         result=subprocess.run(['/usr/bin/python3','-I',str(folder/'recorder.py'),'--check'],timeout=48)

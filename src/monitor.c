@@ -16,9 +16,9 @@
 #define ROOT ""
 #endif
 enum { CPU, RAM, VRAM, MEMTEMP, HOT, FAN, ROWS };
-typedef struct { long long value[ROWS], total[3]; int pwm,mode,hdr,test,signal,next,hz,gamut,pq,light,ui,rec[7]; } Sample;
+typedef struct { long long value[ROWS], total[3]; int pwm,mode,hdr,test,signal,next,hz,gamut,pq,light,ui,shot,rec[7]; } Sample;
 typedef struct { unsigned long long ticks, idle; } Cpu;
-static const Sample empty = {{-1,-1,-1,-1,-1,-1},{1000,-1,-1},-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,{-1,0,0,0,-1,0,0}};
+static const Sample empty = {{-1,-1,-1,-1,-1,-1},{1000,-1,-1},-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,{-1,0,0,0,-1,0,0}};
 
 static bool read_line(const char *dir, const char *key, char *buf, size_t cap) {
     char path[512];
@@ -128,6 +128,7 @@ static Sample sample(Cpu *prev) {
             int *v=s.rec;
             if(sscanf(row,"%d%d%d%d%d%d%d",v,v+1,v+2,v+3,v+4,v+5,v+6)!=7)v[0]=-1;
         }
+        s.shot=num(folder,"shot-status");
         s.ui=num(folder,"pv-ui");
         s.light=num(folder,"pv-scene");
         s.hz=num(folder,"pv-hz");
@@ -164,14 +165,16 @@ static void *loop(void *arg) {
     (void)arg;
     pthread_mutex_lock(&lock);
     for(;;) {
-        while(!menu && !done && !pending && !dirty && !recCommand) pthread_cond_wait(&wake,&lock);
-        if(pending||dirty||recCommand){
+        while(!menu && !done && !pending && !dirty && !recCommand && !shotPending) pthread_cond_wait(&wake,&lock);
+        if(pending||dirty||recCommand||shotPending){
+            bool snap=shotPending;shotPending=false;
             int cmd=recCommand;recCommand=0;
             RecOptions opts=recPrefs,req=queuedPrefs;
             unsigned steps=pending%2;pending=0;
             bool writeNow=dirty,save=request_save;
             Tuning t=tuning;dirty=request_save=false;
             pthread_mutex_unlock(&lock);
+            if(snap){const char *dir=getenv("PV_R4_STATUS");char name[4096];if(dir&&snprintf(name,sizeof name,"%s/shot-request",dir)<(int)sizeof name)save_bytes(name,"1",1);}
             if(cmd)recWrite(getenv("PV_R4_STATUS"),++recSeq,cmd,req);
             if(steps)send_steps("steps",steps);
             bool ok=true,disk=true;
@@ -189,7 +192,7 @@ static void *loop(void *arg) {
                 else if(save)saved=disk?0:2;
                 ++revision;
             }
-            if(dirty||pending||recCommand)continue;
+            if(dirty||pending||recCommand||shotPending)continue;
         }
         if(done)break;
         unsigned long id=generation;
@@ -343,7 +346,7 @@ static void paint(const Sample *s,const Tuning *t,const RecOptions *pref,int sel
     int status=s->rec[0];
     if(status<0||status>13)status=12;
     stamp(recState[status],18,647,status==2?0xff827c:status>=5?0xffcb82:AQUA);
-    right(recText[12],W-14,647,FG);
+    right(recText[s->shot>=1&&s->shot<=3?13+s->shot:12],W-14,647,FG);
     column=CW-W;
     panel(s,t,pref,sel,state);
     bar(0,635,W-18,1,0x41526a);
@@ -422,7 +425,7 @@ bool pengvin_mod_entry(const pengvin_host_api_t *host,pengvin_mod_callbacks_t *c
     saved=profile&&loadTune(profile,&tuning)?0:1;
     const char *prev=getenv("PV_HDR_PREVIOUS");
     if(saved&&prev&&loadTune(prev,&tuning))saved=0;
-    tuning.v[PATTERN]=0;dirty=controls; done=false;recSeq=recCommand=0;loadRecordOptions(); generation=revision=uploaded=canvas=0; latest=empty;
+    tuning.v[PATTERN]=0;dirty=controls; done=false;shotPending=false;recSeq=recCommand=0;loadRecordOptions(); generation=revision=uploaded=canvas=0; latest=empty;
     pthread_condattr_t attr;
     if(pthread_condattr_init(&attr)) return false;
     int err=pthread_condattr_setclock(&attr,CLOCK_MONOTONIC);

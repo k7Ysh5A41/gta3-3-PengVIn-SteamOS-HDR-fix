@@ -32,10 +32,10 @@ template<class T> void *key(T h){return *reinterpret_cast<void**>(h);}
 struct Instance {VkInstance self; PFN_vkGetInstanceProcAddr get; PFN_GetPhysicalDeviceProcAddr phys;};
 #define FUNCS(X) X(DestroyDevice) X(CreateGraphicsPipelines) X(CreateSwapchainKHR) X(DestroySwapchainKHR) X(GetSwapchainImagesKHR) X(QueuePresentKHR) X(GetDeviceQueue) X(CreateBuffer) X(GetBufferMemoryRequirements) X(AllocateMemory) X(BindBufferMemory) X(CreateDescriptorPool) X(CreateDescriptorSetLayout) X(AllocateDescriptorSets) X(UpdateDescriptorSets) X(CreatePipelineLayout) X(CreateShaderModule) X(CreateComputePipelines) X(CreateCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(CmdPipelineBarrier) X(CmdCopyImageToBuffer) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CmdDispatch) X(CmdCopyBufferToImage) X(EndCommandBuffer) X(CreateSemaphore) X(CreateFence) X(WaitForFences) X(ResetFences) X(QueueSubmit) X(DestroyBuffer) X(DestroyShaderModule) X(DestroyDescriptorSetLayout) X(DestroyDescriptorPool) X(DestroyPipeline) X(DestroyPipelineLayout) X(MapMemory) X(UnmapMemory) X(FreeMemory) X(DestroySemaphore) X(DestroyFence) X(DestroyCommandPool)
 struct Slot{VkCommandBuffer cmd{};VkSemaphore ready{};VkFence fence{};bool busy=false;};
-struct Recorder;
+struct Recorder;struct Shot;
 struct Chain {
  uint32_t w=0,h=0,bgr=0;int64_t check=0;int lastID=0;
- std::vector<VkImage> images;std::unique_ptr<Recorder> rec;
+ std::vector<VkImage> images;std::unique_ptr<Recorder> rec;std::unique_ptr<Shot> snap;
  VkBuffer buf{};VkDeviceMemory mem{};VkDescriptorSetLayout setLayout{};VkDescriptorPool pool{};
  VkDescriptorSet set{};VkPipelineLayout layout{};VkShaderModule shader{};VkPipeline pipe{};VkCommandPool commands{};
  std::vector<Slot> slots;int state=-1;bool failed=false;
@@ -62,7 +62,9 @@ template<typename T> std::shared_ptr<Device> device(T h){std::lock_guard<std::mu
 #include "scene.inc"
 #define TRY(x) do {VkResult r=(x);if(r!=VK_SUCCESS){logline("setup line %d result=%d\n",__LINE__,r);return false;}}while(0)
 #include "capture.inc"
+#include "shot.inc"
 void clean(Device &d,Chain &c){
+ if(c.snap)c.snap->release(d,c);
  closeRecording(d,c);
  auto h=d.dev;
  for(auto &v:c.slots){
@@ -179,21 +181,25 @@ VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue q,const VkPresentInfoKHR *p){
  sceneTick(d,path);
  bool active=path&&stat((std::string(path)+"/steps").c_str(),&st)==0&&!(st.st_size&1)
     &&access((std::string(path)+"/panel-ok").c_str(),F_OK)==0;
+ if(!c->snap)c->snap=std::make_unique<Shot>();
+ auto snap=c->snap->tick(d,*c,idx,path);
  Surface *surf=captureTick(d,*c,idx,active,path);
  if(!active){
   if(c->state!=0){logline("matrix OFF (original)\n");c->state=0;}
-  if(!surf)return d.QueuePresentKHR(q,p);
+  if(!surf&&!snap)return d.QueuePresentKHR(q,p);
  }
  auto &slot=c->slots[idx];
  if(slot.busy){
   auto r=d.WaitForFences(d.dev,1,&slot.fence,VK_TRUE,UINT64_MAX);if(r!=VK_SUCCESS)return r;
   if(c->rec)c->rec->pollReady(d,slot.fence);
+  c->snap->flush(d,*c);
   slot.busy=false;
   r=d.ResetFences(d.dev,1,&slot.fence);if(r!=VK_SUCCESS)return r;
  }
  VkPipelineStageFlags stages[32];for(auto &s:stages)s=VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
  VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};sub.waitSemaphoreCount=p->waitSemaphoreCount;sub.pWaitSemaphores=p->pWaitSemaphores;sub.pWaitDstStageMask=stages;
- VkCommandBuffer cmds[2];uint32_t num=0;
+ VkCommandBuffer cmds[3];uint32_t num=0;
+ if(snap)cmds[num++]=snap;
  if(surf&&!c->rec->post)cmds[num++]=surf->cmd;
  if(active)cmds[num++]=slot.cmd;
  if(surf&&c->rec->post)cmds[num++]=surf->cmd;
@@ -201,6 +207,7 @@ VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue q,const VkPresentInfoKHR *p){
  auto r=d.QueueSubmit(q,1,&sub,slot.fence);
  if(r!=VK_SUCCESS){logline("submit error %d\n",r);c->failed=true;return r;}
  if(surf){surf->fence=slot.fence;surf->state.store(1);c->rec->index++;}
+ if(snap)c->snap->pending=slot.fence;
  slot.busy=true;
  auto info=*p;info.waitSemaphoreCount=1;info.pWaitSemaphores=&slot.ready;
  r=d.QueuePresentKHR(q,&info);

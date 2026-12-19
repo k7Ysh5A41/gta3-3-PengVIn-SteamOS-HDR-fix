@@ -1,8 +1,15 @@
-# PengVIn SteamOS HDR Fix · R13.1 离线版
+# PengVIn SteamOS HDR Fix · R13.2 离线版
+
+按主键盘 8 同时保存 HDR JXR 和 SDR PNG，面板隐藏也有效。两份文件在 ~/Pictures/PengVIn，文件名含时间与实际输入尺寸。截图取自 PV 的 HDR 交换链，在 X71QN 专用显示矩阵之前，保留场景调节。游戏内已经绘制的界面可能出现在截图中。截图不需要 VAAPI，可与录制并用。一次处理一帧，连续按键可能合并。
+
+JXR 是线性 scRGB RGBA 半浮点，80 nit 对应 1.0。PNG 使用 sRGB，按 203 nit 参考白转换，高光平滑压缩并限制超色域色度。需要支持 HDR 的查看器显示 JXR。使用主屏实际输出尺寸截图，录制输出尺寸独立设置。反斜杠打开面板，PgDn 到第 3 页选择输出分辨率，左右调节，Enter 保存，下次开始录制时生效。
+
+支持从 R11、R12、R13、R13.1 升级。请彻底退出 PV，在解压目录执行 bash Install.sh。回退用 bash Install.sh --restore。截图助手使用 Debian libjxr0t64 1.2，许可见 src/JXR-LICENSE.txt。重编译安装 libjxr-dev 和 zlib1g-dev，执行 bash src/build-shot.sh。
+
 
 适用于原生 SteamOS 游戏模式下的 RX 6950 XT、X71QN 与 PengVIn。保留 R12 的场景调节与矩阵，新增进程内取帧、独立编码进程和统一的右下角面板。
 
-## 从 R11、R12 或 R13 升级
+## 从 R11、R12、R13 或 R13.1 升级
 
 1. 彻底退出 PV。在 SteamOS 桌面模式把压缩包解压到主目录。
 2. 在含 Install.sh 的目录打开终端，执行下面一条命令。安装后会自动检查本机 4K HEVC Main10 初始化和播放设备回环。检查只使用几帧合成画面，音频送往空输出，不保存声音。
@@ -43,7 +50,7 @@ bash Install.sh
 
 默认目录为 `~/Videos/PengVIn/`。想存到其他盘，请先在 Dolphin 挂载该盘并创建目录。运行 `bash Check.sh --output "/已存在的绝对目录"` 保存路径。执行 `bash Check.sh --output default` 恢复默认。路径配置位于 `~/.config/PengVIn/recording-r13.txt`。使用跨系统分区前确认它可写、容量充足，录制时不要卸载。
 
-离线包自带 FFmpeg 7.1.6 和 ffprobe。安装时先检查现有工具。如果没有或缺少必要功能，就把专用版安装到 `~/.local/share/PengVIn/native-r3/x71qn-r13.1/`。它们只供此启动器调用，系统软件和其他程序的 PATH 不变。专用版支持 HEVC VAAPI、P010、HDR 标记、Matroska、AAC 和 PulseAudio 系统声音输入。需保留系统提供的 libva.so.2、libva-drm.so.2、libpulse.so.0 和 AMD Mesa 硬编驱动。
+离线包自带 FFmpeg 7.1.6 和 ffprobe。安装时先检查现有工具。如果没有或缺少必要功能，就把专用版安装到 `~/.local/share/PengVIn/native-r3/x71qn-r13.2/`。它们只供此启动器调用，系统软件和其他程序的 PATH 不变。专用版支持 HEVC VAAPI、P010、HDR 标记、Matroska、AAC 和 PulseAudio 系统声音输入。需保留系统提供的 libva.so.2、libva-drm.so.2、libpulse.so.0 和 AMD Mesa 硬编驱动。
 
 若已有的 FFmpeg 通过功能检查却在运行时失败，可退出 PV 后执行 `bash Install.sh --bundled` 强制启用随包版本。运行 `bash Check.sh` 可单独复检。若只提示声音回环不可用，可先在第三页关闭声音试录。若提示缺少渲染节点或硬编初始化失败，需检查本机显卡、驱动和访问权限。检查使用六帧 4K 合成画面，不能测出游戏实际能否维持每秒 60 帧。
 
