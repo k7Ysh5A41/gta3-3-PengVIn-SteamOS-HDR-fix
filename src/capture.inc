@@ -15,7 +15,8 @@ struct Surface {
  void *data=nullptr;VkFence fence{};std::atomic<int> state{0}; // free, submitted, ready
 };
 struct Recorder{
- static constexpr int RING=3;
+ static constexpr int RING=LG_SLOTS;
+ bool preview=false,dma=false;
  Surface ring[RING];
  VkDescriptorSetLayout sets{};VkDescriptorPool pool{};VkPipelineLayout layout{};
  VkPipeline pipeline{};VkShaderModule module{};VkCommandPool cmds{};
@@ -82,15 +83,23 @@ struct Recorder{
    if(s.buf)d.DestroyBuffer(h,s.buf,nullptr);
    if(s.mem)d.FreeMemory(h,s.mem,nullptr);
   }
+  if(preview)return;
   stats(broken?3:2);
   logline("record end id=%d sent=%u dropped=%u broken=%d\n",id,sent.load(),dropped.load(),int(broken.load()));
  }
  bool start(Device &d,Chain &c){
-  auto h=d.dev;bytes=size_t(width)*height*3;
+  bytes=size_t(width)*height*3;
   std::string fifo=dir+"/frames-"+std::to_string(id);
   fd=open(fifo.c_str(),O_CLOEXEC|O_NOFOLLOW|O_WRONLY|O_NONBLOCK);
   struct stat st{};if(fd<0||fstat(fd,&st)||!S_ISFIFO(st.st_mode))return false;
   fcntl(fd,F_SETPIPE_SZ,1024*1024);
+  if(!prepare(d,c))return false;
+  try{worker=std::thread(&Recorder::pump,this);}catch(...){return false;}
+  logline("record start %ux%u -> %ux%u %d fps post=%d\n",c.w,c.h,width,height,rate,post);
+  stats(1);return true;
+ }
+ bool prepare(Device &d,Chain &c){
+  auto h=d.dev;
   VkDescriptorSetLayoutBinding b[2]={{0,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr},
    {1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr}};
   VkDescriptorSetLayoutCreateInfo sc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};sc.bindingCount=2;sc.pBindings=b;
@@ -101,7 +110,7 @@ struct Recorder{
   VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT,0,20};
   VkPipelineLayoutCreateInfo pi{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};pi.setLayoutCount=1;pi.pSetLayouts=&sets;
   pi.pushConstantRangeCount=1;pi.pPushConstantRanges=&range;TRY(d.CreatePipelineLayout(h,&pi,nullptr,&layout));
-  VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};sm.codeSize=sizeof(p010);sm.pCode=p010;
+  VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};sm.codeSize=preview?sizeof(mirrorShader):sizeof(p010);sm.pCode=preview?mirrorShader:p010;
   TRY(d.CreateShaderModule(h,&sm,nullptr,&module));
   VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};ci.layout=layout;
   ci.stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;ci.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;ci.stage.module=module;ci.stage.pName="main";
@@ -110,18 +119,24 @@ struct Recorder{
   TRY(d.CreateCommandPool(h,&cp,nullptr,&cmds));
   for(auto &s:ring){
    VkBufferCreateInfo bc{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};bc.size=bytes;bc.usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+   VkExternalMemoryBufferCreateInfo ex{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO};
+   ex.handleTypes=VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+   if(dma)bc.pNext=&ex;
    TRY(d.CreateBuffer(h,&bc,nullptr,&s.buf));VkMemoryRequirements req;d.GetBufferMemoryRequirements(h,s.buf,&req);
    VkMemoryAllocateInfo ma{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};ma.allocationSize=req.size;ma.memoryTypeIndex=UINT32_MAX;
    for(unsigned i=0;i<d.memory.memoryTypeCount;i++){
     auto flags=d.memory.memoryTypes[i].propertyFlags;
-    constexpr auto want=VK_MEMORY_PROPERTY_HOST_COHERENT_BIT|VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    VkMemoryPropertyFlags want=dma?VkMemoryPropertyFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT):VkMemoryPropertyFlags(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT|VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
     if((req.memoryTypeBits&(1u<<i))&&(flags&want)==want){
-     ma.memoryTypeIndex=i;if(flags&VK_MEMORY_PROPERTY_HOST_CACHED_BIT)break;
+     ma.memoryTypeIndex=i;if(dma||(flags&VK_MEMORY_PROPERTY_HOST_CACHED_BIT))break;
     }
    }
    if(ma.memoryTypeIndex==UINT32_MAX)return false;
+   VkExportMemoryAllocateInfo em{VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO};
+   VkMemoryDedicatedAllocateInfo da{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
+   if(dma){da.buffer=s.buf;em.pNext=&da;em.handleTypes=ex.handleTypes;ma.pNext=&em;}
    TRY(d.AllocateMemory(h,&ma,nullptr,&s.mem));TRY(d.BindBufferMemory(h,s.buf,s.mem,0));
-   TRY(d.MapMemory(h,s.mem,0,bytes,0,&s.data));
+   if(!dma){TRY(d.MapMemory(h,s.mem,0,bytes,0,&s.data));}
    VkDescriptorSetAllocateInfo sa{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};sa.descriptorPool=pool;sa.descriptorSetCount=1;sa.pSetLayouts=&sets;
    TRY(d.AllocateDescriptorSets(h,&sa,&s.set));
    VkDescriptorBufferInfo ds[2]={{c.buf,0,VkDeviceSize(c.w)*c.h*4},{s.buf,0,bytes}};
@@ -134,9 +149,7 @@ struct Recorder{
    VkCommandBufferAllocateInfo ba{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};ba.commandPool=cmds;ba.commandBufferCount=1;
    TRY(d.AllocateCommandBuffers(h,&ba,&s.cmd));TRY(d.init(h,s.cmd));
   }
-  try{worker=std::thread(&Recorder::pump,this);}catch(...){return false;}
-  logline("record start %ux%u -> %ux%u %d fps post=%d\n",c.w,c.h,width,height,rate,post);
-  stats(1);return true;
+  return true;
  }
  bool record(Device &d,Chain &c,Surface &s,unsigned imageIndex,bool useMatrixOutput){
   auto cmd=s.cmd;
@@ -160,11 +173,28 @@ struct Recorder{
   }
   mb.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;mb.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
   d.CmdPipelineBarrier(cmd,all,cs,0,1,&mb,0,nullptr,0,nullptr);
+  VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+  if(dma){
+   // Every output pixel is replaced. Reacquire a released foreign buffer
+   // only after the compositor has returned it via wl_buffer.release.
+   barrier.buffer=s.buf;barrier.size=VK_WHOLE_SIZE;
+   if(s.fence){
+    barrier.srcQueueFamilyIndex=VK_QUEUE_FAMILY_FOREIGN_EXT;barrier.dstQueueFamilyIndex=d.family;
+    barrier.dstAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+    d.CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,cs,0,0,nullptr,1,&barrier,0,nullptr);
+   }
+  }
   d.CmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
   d.CmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,layout,0,1,&s.set,0,nullptr);
-  uint32_t args[]={c.w,c.h,width,height,c.bgr};
+  uint32_t args[]={c.w,c.h,width,height,c.bgr|((preview&&useMatrixOutput)?2u:0u)};
   d.CmdPushConstants(cmd,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof args,args);
-  d.CmdDispatch(cmd,(width+31)/32,(height+31)/32,1);
+  unsigned tile=preview?16:32;
+  d.CmdDispatch(cmd,(width+tile-1)/tile,(height+tile-1)/tile,1);
+  if(dma){
+   barrier.srcQueueFamilyIndex=d.family;barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_FOREIGN_EXT;
+   barrier.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;barrier.dstAccessMask=0;
+   d.CmdPipelineBarrier(cmd,cs,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,1,&barrier,0,nullptr);
+  }
   mb.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT;
   mb.dstAccessMask=VK_ACCESS_HOST_READ_BIT|VK_ACCESS_TRANSFER_WRITE_BIT;
   d.CmdPipelineBarrier(cmd,cs,VK_PIPELINE_STAGE_HOST_BIT|tr,0,1,&mb,0,nullptr,0,nullptr);

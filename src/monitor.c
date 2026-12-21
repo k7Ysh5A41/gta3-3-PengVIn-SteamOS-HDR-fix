@@ -16,9 +16,9 @@
 #define ROOT ""
 #endif
 enum { CPU, RAM, VRAM, MEMTEMP, HOT, FAN, ROWS };
-typedef struct { long long value[ROWS], total[3]; int pwm,mode,hdr,test,signal,next,hz,gamut,pq,light,ui,shot,rec[7]; } Sample;
+typedef struct { long long value[ROWS], total[3]; int pwm,mode,hdr,test,signal,next,hz,gamut,pq,light,ui,shot,mirror,source,rec[7]; } Sample;
 typedef struct { unsigned long long ticks, idle; } Cpu;
-static const Sample empty = {{-1,-1,-1,-1,-1,-1},{1000,-1,-1},-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,{-1,0,0,0,-1,0,0}};
+static const Sample empty = {{-1,-1,-1,-1,-1,-1},{1000,-1,-1},-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,0,0,{-1,0,0,0,-1,0,0}};
 
 static bool read_line(const char *dir, const char *key, char *buf, size_t cap) {
     char path[512];
@@ -129,6 +129,7 @@ static Sample sample(Cpu *prev) {
             if(sscanf(row,"%d%d%d%d%d%d%d",v,v+1,v+2,v+3,v+4,v+5,v+6)!=7)v[0]=-1;
         }
         s.shot=num(folder,"shot-status");
+        s.mirror=num(folder,"mirror-status");s.source=num(folder,"mirror-mode");
         s.ui=num(folder,"pv-ui");
         s.light=num(folder,"pv-scene");
         s.hz=num(folder,"pv-hz");
@@ -165,15 +166,20 @@ static void *loop(void *arg) {
     (void)arg;
     pthread_mutex_lock(&lock);
     for(;;) {
-        while(!menu && !done && !pending && !dirty && !recCommand && !shotPending) pthread_cond_wait(&wake,&lock);
-        if(pending||dirty||recCommand||shotPending){
+        while(!menu && !done && !pending && !dirty && !recCommand && !shotPending && !mirrorPending) pthread_cond_wait(&wake,&lock);
+        if(pending||dirty||recCommand||shotPending||mirrorPending){
             bool snap=shotPending;shotPending=false;
+            int preview=mirrorPending?mirrorMode:-1;mirrorPending=false;
             int cmd=recCommand;recCommand=0;
             RecOptions opts=recPrefs,req=queuedPrefs;
             unsigned steps=pending%2;pending=0;
             bool writeNow=dirty,save=request_save;
             Tuning t=tuning;dirty=request_save=false;
             pthread_mutex_unlock(&lock);
+            if(preview>=0){
+                const char *dir=getenv("PV_R4_STATUS");char path[4096],v='0'+preview;
+                if(dir&&snprintf(path,sizeof path,"%s/mirror-mode",dir)<(int)sizeof path)save_bytes(path,&v,1);
+            }
             if(snap){const char *dir=getenv("PV_R4_STATUS");char name[4096];if(dir&&snprintf(name,sizeof name,"%s/shot-request",dir)<(int)sizeof name)save_bytes(name,"1",1);}
             if(cmd)recWrite(getenv("PV_R4_STATUS"),++recSeq,cmd,req);
             if(steps)send_steps("steps",steps);
@@ -192,7 +198,7 @@ static void *loop(void *arg) {
                 else if(save)saved=disk?0:2;
                 ++revision;
             }
-            if(dirty||pending||recCommand||shotPending)continue;
+            if(dirty||pending||recCommand||shotPending||mirrorPending)continue;
         }
         if(done)break;
         unsigned long id=generation;
@@ -425,7 +431,7 @@ bool pengvin_mod_entry(const pengvin_host_api_t *host,pengvin_mod_callbacks_t *c
     saved=profile&&loadTune(profile,&tuning)?0:1;
     const char *prev=getenv("PV_HDR_PREVIOUS");
     if(saved&&prev&&loadTune(prev,&tuning))saved=0;
-    tuning.v[PATTERN]=0;dirty=controls; done=false;shotPending=false;recSeq=recCommand=0;loadRecordOptions(); generation=revision=uploaded=canvas=0; latest=empty;
+    tuning.v[PATTERN]=0;dirty=controls; done=false;shotPending=mirrorPending=false;mirrorLast=1;mirrorMode=0;recSeq=recCommand=0;loadRecordOptions(); generation=revision=uploaded=canvas=0; latest=empty;
     pthread_condattr_t attr;
     if(pthread_condattr_init(&attr)) return false;
     int err=pthread_condattr_setclock(&attr,CLOCK_MONOTONIC);
@@ -438,7 +444,7 @@ bool pengvin_mod_entry(const pengvin_host_api_t *host,pengvin_mod_callbacks_t *c
     }
     *cb=(pengvin_mod_callbacks_t){.size=sizeof(*cb),.overlay=draw,.on_key=key,.shutdown=finish};
     if(host->log) {
-        static const char msg[]="HardwareMonitor 1.8 loaded | Backslash: panel, 6: start, 7: stop | AMD 1002:73a5";
+        static const char msg[]="HardwareMonitor 1.9 loaded | Ctrl+8: LG | Backslash: panel, 6: start, 7: stop | AMD 1002:73a5";
         host->log(host->ctx,PENGVIN_LOG_INFO,(pengvin_utf8_t){(const uint8_t*)msg,sizeof(msg)-1});
     }
     return true;

@@ -105,6 +105,18 @@ int main(int argc,char **argv) {
     assert(!cb.on_key(0,PENGVIN_VK_9,1,0,0));
     PRESS(OEM_5);PRESS(DOWN);PRESS(DOWN);PRESS(LEFT);PRESS(DOWN);PRESS(LEFT);PRESS(RETURN);
     PRESS(OEM_5);
+    char mirror[16];
+    int mods[]={PENGVIN_MOD_CTRL,PENGVIN_MOD_ALT,PENGVIN_MOD_CTRL};
+    for(int i=0;i<3;i++){
+        assert(cb.on_key(0,PENGVIN_VK_8,1,0,mods[i]));
+        assert(cb.on_key(0,PENGVIN_VK_8,1,1,mods[i]));
+        assert(cb.on_key(0,PENGVIN_VK_8,0,0,0));
+        usleep(90000);
+        assert(read_line(".","mirror-mode",mirror,sizeof mirror));
+        assert(mirror[0]=="120"[i]&&!mirror[1]);
+        assert(access("shot-request",F_OK)!=0);
+    }
+    puts("PASS: Ctrl+8 LG on/off, Alt+8 source selection and key repeat");
     PRESS(8);usleep(90000);assert(access("shot-request",F_OK)==0);
     PRESS(6);usleep(100000);
     char row[96];assert(read_line(".","rec-request",row,sizeof row));

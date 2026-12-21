@@ -1,11 +1,12 @@
-# PV-R13.2 native
+# PV-R13.3 native
 import ctypes as C, os, subprocess, signal, time, fcntl, sys, re, tempfile, shutil
 from pathlib import Path
 home=Path.home()
+if (home/".config/PengVIn/preview-shm").is_file():os.environ["PV_MIRROR_SHM"]="1"
 base=home/'.local/share/PengVIn/native-r3'
 standalone=sys.argv[1:2]==['--standalone']
 native=base/'launch.sh'
-layer_dir=base/'x71qn-r13.2'
+layer_dir=base/'x71qn-r13.3'
 if standalone:
     base=home/'.local/share/PengVIn/hdr-r13'
     layer_dir=Path(__file__).resolve().parent
@@ -499,6 +500,137 @@ class Control:
         self.next_check=time.monotonic()+(3 if phase=='transition' else 12)
         self.record(phase,snapshot(),hdr)
 
+# R6.6 owns a separate KWin socket; never fall back to the Steam display.
+def lg_socket(runtime):
+    root=runtime/'pv-lg-r6'
+    try:
+        for p in (root/'desktop',root/'ready'):
+            st=p.stat()
+            if p.is_symlink() or st.st_uid!=os.getuid() or not -1<time.time()-st.st_mtime<5:return None
+        if value(root/'desktop')!='active':return None
+        pid,hz,disp=value(root/'ready').split()
+        if not pid.isdigit() or not re.fullmatch(r':[0-9]{1,3}',disp) or not 47<float(hz)<78:return None
+        endpoints=[p for p in runtime.glob('wayland-pv-lg6-*')
+                   if re.fullmatch(r'wayland-pv-lg6-[1-9][0-9]*',p.name)
+                   and not p.is_symlink() and p.is_socket() and p.stat().st_uid==os.getuid()]
+        if len(endpoints)!=1:return None
+        if Path(os.getenv('WAYLAND_DISPLAY','')).name==endpoints[0].name:return None
+        return endpoints[0].name,min(60,round(float(hz)))
+    except (OSError,ValueError):return None
+
+class Preview:
+    def __init__(self,st):
+        self.st=st
+        self.root=Path('/run/user')/str(os.getuid())
+        self.child=None
+        self.session=0
+        self.state=0
+        self.request=None
+        self.reset()
+    def reset(self):
+        self.force_shm=bool(os.getenv('PV_MIRROR_SHM'))
+        self.failed=False
+        self.retry=0
+        self.tries=0
+    def report(self,code):
+        if self.state!=code:
+            replace(self.st/'mirror-status',code)
+            self.state=code
+    def stop(self):
+        (self.st/'mirror-target').unlink(missing_ok=True)
+        if self.child:
+            if self.child.poll() is None:
+                self.child.terminate()
+                try:self.child.wait(.45)
+                except subprocess.TimeoutExpired:
+                    self.child.kill()
+                    self.child.wait()
+            self.child.stdout.close()
+            self.child=None
+        (self.st/'preview.sock').unlink(missing_ok=True)
+    def start(self,screen,now):
+        import socket
+        env={'PATH':'/usr/bin:/bin','XDG_RUNTIME_DIR':str(self.root),'LANG':'C.UTF-8','HOME':str(home)}
+        with socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET) as listener:
+            listener.bind(str(self.st/'preview.sock'))
+            listener.listen(1)
+            self.child=subprocess.Popen([str(layer_dir/'pv-preview'),screen[0],str(listener.fileno())],
+                pass_fds=(listener.fileno(),),start_new_session=True,env=env,stdout=subprocess.PIPE,stderr=log)
+        os.set_blocking(self.child.stdout.fileno(),False)
+        self.session+=1
+        self.screen=screen
+        self.ready=self.live=self.dma=False
+        self.start_time=now
+        self.line=b''
+        note('LG starting '+str(screen))
+        self.report(1)
+    def update(self):
+        mode=value(self.st/'mirror-mode')
+        if mode not in ('1','2'):
+            if self.request:
+                self.stop()
+                self.report(0)
+                self.request=None
+                self.reset()
+            return
+        now=time.monotonic()
+        self.request=mode
+        if self.failed:return
+        screen=lg_socket(self.root)
+        if not screen or not (self.st/'panel-ok').is_file():
+            if self.child:self.stop()
+            self.report(4 if not screen else 5)
+            return
+        if self.child and self.screen!=screen:self.stop()
+        if not self.child:
+            if now<self.retry:return
+            self.start(screen,now)
+        try:self.line+=os.read(self.child.stdout.fileno(),2048)
+        except BlockingIOError:pass
+        while b'\n' in self.line:
+            data,self.line=self.line.split(b'\n',1)
+            line=data.decode('ascii','replace')[:100]
+            note('LG '+line)
+            if line.startswith('ready '):
+                self.ready=True
+                self.dma=line.startswith('ready dma ') and not self.force_shm
+            if line.startswith('live '):
+                self.live=True
+                self.tries=0
+                self.report(2 if line=='live dma' else 3)
+        rc=self.child.poll()
+        fallback=self.st/'mirror-shm'
+        if rc is not None or (not self.live and now-self.start_time>12) or fallback.exists():
+            note('LG viewer exit/timeout '+str(rc))
+            self.stop()
+            if rc==0:
+                self.failed=True
+                self.report(7)
+                return
+            if (self.dma or rc==42 or fallback.exists()) and not self.force_shm:
+                self.force_shm=True
+                note('LG retrying with shared memory')
+            else:self.tries+=1
+            fallback.unlink(missing_ok=True)
+            if self.tries>=2:
+                self.failed=True
+                self.report(6)
+                return
+            self.retry=now+.65
+            self.report(1)
+            return
+        if self.ready:
+            text=f'{self.session} {mode} {int(self.dma)} {screen[1]}'
+            if value(self.st/'mirror-target')!=text:replace(self.st/'mirror-target',text)
+    def tick(self):
+        try:self.update()
+        except (OSError,ValueError,subprocess.SubprocessError) as e:
+            note('LG unavailable '+str(e))
+            self.failed=True
+            try:self.stop();self.report(6)
+            except OSError:pass
+
+
 def run(status):
     reader=Reader(status)
     oldlog=home/'PV-Native.log'
@@ -513,6 +645,7 @@ def run(status):
     note('preflight '+str(x))
     modes=Control(status,x)
     rc=None
+    preview=Preview(status)
     recorder=None
     try:
         if stopped:return 128+stopped
@@ -543,8 +676,11 @@ def run(status):
             except (ValueError,OSError) as e:
                 if str(e)!=getattr(reader,'error',None):note('diagnostic '+str(e));reader.error=str(e)
             if rc is not None:return rc
-            time.sleep(.5)
+            preview.tick()
+            time.sleep(.25)
     finally:
+        try:preview.stop()
+        except OSError as e:note('LG cleanup '+str(e))
         if recorder:
             (status/'rec-quit').touch()
             try:recorder.wait(timeout=16)

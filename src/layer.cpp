@@ -21,6 +21,12 @@
 #include <thread>
 #include <poll.h>
 #include "p010.h"
+#include "mirror.h"
+#include "preview.h"
+#include <sys/socket.h>
+#include <sys/mman.h>
+#include <sys/un.h>
+#include <algorithm>
 namespace {
 static void logline(const char *fmt,...){
  const char *dir=getenv("PV_X71_SESSION");if(!dir)return;
@@ -32,10 +38,11 @@ template<class T> void *key(T h){return *reinterpret_cast<void**>(h);}
 struct Instance {VkInstance self; PFN_vkGetInstanceProcAddr get; PFN_GetPhysicalDeviceProcAddr phys;};
 #define FUNCS(X) X(DestroyDevice) X(CreateGraphicsPipelines) X(CreateSwapchainKHR) X(DestroySwapchainKHR) X(GetSwapchainImagesKHR) X(QueuePresentKHR) X(GetDeviceQueue) X(CreateBuffer) X(GetBufferMemoryRequirements) X(AllocateMemory) X(BindBufferMemory) X(CreateDescriptorPool) X(CreateDescriptorSetLayout) X(AllocateDescriptorSets) X(UpdateDescriptorSets) X(CreatePipelineLayout) X(CreateShaderModule) X(CreateComputePipelines) X(CreateCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(CmdPipelineBarrier) X(CmdCopyImageToBuffer) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CmdDispatch) X(CmdCopyBufferToImage) X(EndCommandBuffer) X(CreateSemaphore) X(CreateFence) X(WaitForFences) X(ResetFences) X(QueueSubmit) X(DestroyBuffer) X(DestroyShaderModule) X(DestroyDescriptorSetLayout) X(DestroyDescriptorPool) X(DestroyPipeline) X(DestroyPipelineLayout) X(MapMemory) X(UnmapMemory) X(FreeMemory) X(DestroySemaphore) X(DestroyFence) X(DestroyCommandPool)
 struct Slot{VkCommandBuffer cmd{};VkSemaphore ready{};VkFence fence{};bool busy=false;};
-struct Recorder;struct Shot;
+struct Recorder;struct Shot;struct Mirror;
 struct Chain {
  uint32_t w=0,h=0,bgr=0;int64_t check=0;int lastID=0;
  std::vector<VkImage> images;std::unique_ptr<Recorder> rec;std::unique_ptr<Shot> snap;
+ std::unique_ptr<Mirror> mirror;int64_t mirrorCheck=0;
  VkBuffer buf{};VkDeviceMemory mem{};VkDescriptorSetLayout setLayout{};VkDescriptorPool pool{};
  VkDescriptorSet set{};VkPipelineLayout layout{};VkShaderModule shader{};VkPipeline pipe{};VkCommandPool commands{};
  std::vector<Slot> slots;int state=-1;bool failed=false;
@@ -48,6 +55,7 @@ struct Device{
  unsigned frame=0,missed=0;int lastLight=-2;
  VkDevice dev{};PFN_vkGetDeviceProcAddr next{}; PFN_vkSetDeviceLoaderData init{}; VkPhysicalDevice gpu{};
  PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR caps{};VkPhysicalDeviceMemoryProperties memory{};
+ PFN_vkGetMemoryFdKHR exportFd{};
  uint32_t family{};VkQueue queue{};bool eligible=false;
  std::mutex lock;std::map<VkSwapchainKHR,std::shared_ptr<Chain>> chains;
  #define MEMBER(n) PFN_vk##n n{};
@@ -63,7 +71,9 @@ template<typename T> std::shared_ptr<Device> device(T h){std::lock_guard<std::mu
 #define TRY(x) do {VkResult r=(x);if(r!=VK_SUCCESS){logline("setup line %d result=%d\n",__LINE__,r);return false;}}while(0)
 #include "capture.inc"
 #include "shot.inc"
+#include "mirror.inc"
 void clean(Device &d,Chain &c){
+ if(c.mirror)c.mirror->closeLink(d);
  if(c.snap)c.snap->release(d,c);
  closeRecording(d,c);
  auto h=d.dev;
@@ -184,29 +194,34 @@ VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue q,const VkPresentInfoKHR *p){
  if(!c->snap)c->snap=std::make_unique<Shot>();
  auto snap=c->snap->tick(d,*c,idx,path);
  Surface *surf=captureTick(d,*c,idx,active,path);
+ Surface *preview=mirrorTick(d,*c,idx,active,path);
  if(!active){
   if(c->state!=0){logline("matrix OFF (original)\n");c->state=0;}
-  if(!surf&&!snap)return d.QueuePresentKHR(q,p);
+  if(!surf&&!snap&&!preview)return d.QueuePresentKHR(q,p);
  }
  auto &slot=c->slots[idx];
  if(slot.busy){
   auto r=d.WaitForFences(d.dev,1,&slot.fence,VK_TRUE,UINT64_MAX);if(r!=VK_SUCCESS)return r;
   if(c->rec)c->rec->pollReady(d,slot.fence);
+  if(c->mirror)c->mirror->gpu.pollReady(d,slot.fence);
   c->snap->flush(d,*c);
   slot.busy=false;
   r=d.ResetFences(d.dev,1,&slot.fence);if(r!=VK_SUCCESS)return r;
  }
  VkPipelineStageFlags stages[32];for(auto &s:stages)s=VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
  VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};sub.waitSemaphoreCount=p->waitSemaphoreCount;sub.pWaitSemaphores=p->pWaitSemaphores;sub.pWaitDstStageMask=stages;
- VkCommandBuffer cmds[3];uint32_t num=0;
+ VkCommandBuffer cmds[4];uint32_t num=0;
  if(snap)cmds[num++]=snap;
  if(surf&&!c->rec->post)cmds[num++]=surf->cmd;
+ if(preview&&!c->mirror->gpu.post)cmds[num++]=preview->cmd;
  if(active)cmds[num++]=slot.cmd;
+ if(preview&&c->mirror->gpu.post)cmds[num++]=preview->cmd;
  if(surf&&c->rec->post)cmds[num++]=surf->cmd;
  sub.commandBufferCount=num;sub.pCommandBuffers=cmds;sub.signalSemaphoreCount=1;sub.pSignalSemaphores=&slot.ready;
  auto r=d.QueueSubmit(q,1,&sub,slot.fence);
  if(r!=VK_SUCCESS){logline("submit error %d\n",r);c->failed=true;return r;}
  if(surf){surf->fence=slot.fence;surf->state.store(1);c->rec->index++;}
+ if(preview){preview->fence=slot.fence;preview->state.store(1);++c->mirror->gpu.index;}
  if(snap)c->snap->pending=slot.fence;
  slot.busy=true;
  auto info=*p;info.waitSemaphoreCount=1;info.pWaitSemaphores=&slot.ready;
@@ -244,8 +259,41 @@ VKAPI_ATTR VkResult VKAPI_CALL makeDevice(VkPhysicalDevice gpu,const VkDeviceCre
  auto fn=(PFN_vkCreateDevice)link->pfnNextGetInstanceProcAddr(in.self,"vkCreateDevice");
  if(!fn)return VK_ERROR_INITIALIZATION_FAILED;
  l->u.pLayerInfo=link->pNext;
- auto r=fn(gpu,p,a,out);if(r!=VK_SUCCESS)return r;
+ // Only request the external buffer extensions on the target GPU when
+ // the driver advertises every dependency. The shm path needs none.
+ VkDeviceCreateInfo ci=*p;
+ std::vector<const char*> names;
+ VkPhysicalDeviceProperties details{};
+ ((PFN_vkGetPhysicalDeviceProperties)in.get(in.self,"vkGetPhysicalDeviceProperties"))(gpu,&details);
+ bool exportable=false;
+ if(details.vendorID==0x1002 && details.deviceID==0x73a5 && details.apiVersion>=VK_API_VERSION_1_1
+    &&getenv("PV_X71_SESSION")&&!getenv("PV_MIRROR_SHM")){
+  auto query=(PFN_vkEnumerateDeviceExtensionProperties)in.get(in.self,"vkEnumerateDeviceExtensionProperties");
+  auto bufferInfo=(PFN_vkGetPhysicalDeviceExternalBufferProperties)in.get(in.self,"vkGetPhysicalDeviceExternalBufferProperties");
+  uint32_t n=0;
+  if(query&&bufferInfo&&query(gpu,nullptr,&n,nullptr)==VK_SUCCESS&&n){
+   std::vector<VkExtensionProperties> available(n);
+   if(query(gpu,nullptr,&n,available.data())==VK_SUCCESS){
+    const char *need[]={"VK_KHR_external_memory_fd","VK_EXT_external_memory_dma_buf","VK_EXT_queue_family_foreign"};
+    exportable=true;
+    for(auto name:need)if(std::none_of(available.begin(),available.end(),[&](auto &e){return !strcmp(e.extensionName,name);}))exportable=false;
+    if(exportable){
+     VkPhysicalDeviceExternalBufferInfo bi{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO};
+     bi.usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;bi.handleType=VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+     VkExternalBufferProperties bp{VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES};bufferInfo(gpu,&bi,&bp);
+     exportable=bp.externalMemoryProperties.externalMemoryFeatures&VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT;
+    }
+    if(exportable){
+     for(uint32_t n=0;n<p->enabledExtensionCount;n++)names.push_back(p->ppEnabledExtensionNames[n]);
+     for(auto name:need)if(std::none_of(names.begin(),names.end(),[&](auto s){return !strcmp(name,s);}))names.push_back(name);
+     ci.enabledExtensionCount=names.size();ci.ppEnabledExtensionNames=names.data();
+    }
+   }
+  }
+ }
+ auto r=fn(gpu,&ci,a,out);if(r!=VK_SUCCESS)return r;
  auto dev=std::make_shared<Device>();auto &d=*dev;d.dev=*out;d.gpu=gpu;d.next=next;d.init=init;
+ if(exportable)d.exportFd=(PFN_vkGetMemoryFdKHR)next(*out,"vkGetMemoryFdKHR");
  bool complete=true;
  #define LOAD(n) d.n=(PFN_vk##n)next(*out,"vk"#n);complete=complete&&d.n;
  FUNCS(LOAD)

@@ -3,7 +3,8 @@
 static Tuning tuning;
 static int cursor,saved;
 static bool menu,dirty,request_save;
-static bool shotPending;
+static bool shotPending,mirrorPending;
+static int mirrorMode,mirrorLast;
 static bool held[256];
 static bool save_bytes(const char *path,const void *data,size_t len){
     if(!path||!*path)return false;
@@ -39,7 +40,14 @@ static bool handle_menu(uint8_t vk,bool down,uint16_t repeat,uint8_t mods){
         bool consumed=held[vk];held[vk]=false;
         return consumed;
     }
-    if(vk==PENGVIN_VK_8&&!mods){
+    if(vk==PENGVIN_VK_8&&(mods==PENGVIN_MOD_CTRL||mods==PENGVIN_MOD_ALT)){
+        if(!repeat&&!held[vk]){
+            if(mods==PENGVIN_MOD_CTRL)mirrorMode=mirrorMode?0:mirrorLast;
+            else{mirrorLast=3-mirrorLast;mirrorMode=mirrorLast;}
+            mirrorPending=true;++generation;
+            pthread_cond_signal(&wake);
+        }
+    }else if(vk==PENGVIN_VK_8&&!mods){
         if(!repeat&&!held[vk]){shotPending=true;++generation;pthread_cond_signal(&wake);}
     }else if((vk==PENGVIN_VK_6||vk==PENGVIN_VK_7)&&!mods){
         if(!repeat&&!held[vk]){
