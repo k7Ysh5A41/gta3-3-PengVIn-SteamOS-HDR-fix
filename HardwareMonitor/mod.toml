@@ -1,6 +1,6 @@
 name = "HardwareMonitor"
 description = "RX 6950 XT · 硬件监控 · 反斜杠键 打开面板 · 6 开始 · 7 停止 · 8 截图 · Ctrl+8 副屏"
-version = "1.9.0"
+version = "1.9.2"
 library = "HardwareMonitor.so"
 enabled = true
 abi = "1.4"

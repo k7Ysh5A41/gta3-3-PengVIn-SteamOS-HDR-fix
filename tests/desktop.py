@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as tmp,patch.object(P,'is_socket',lambda p:Tr
     def viewer(screen,now):
         preview.session+=1;preview.screen=screen;preview.ready=preview.dma=preview.live=False
         preview.start_time=now;preview.line=b''
-        preview.child=subprocess.Popen(['/bin/sh','-c','printf "ready dma 2560 1080\\nlive dma\\n";exec sleep 20'],stdout=subprocess.PIPE)
+        preview.child=subprocess.Popen(['/bin/sh','-c','printf "ready dma 1920 1080\\nlive dma\\n";exec sleep 20'],stdout=subprocess.PIPE)
         os.set_blocking(preview.child.stdout.fileno(),False)
     preview.start=viewer
     target=t/'mirror-target'
@@ -46,4 +46,6 @@ with tempfile.TemporaryDirectory() as tmp,patch.object(P,'is_socket',lambda p:Tr
     assert not target.exists() and not preview.child and preview.state==4
     (t/'mirror-mode').write_text('0');preview.tick()
     assert preview.state==0
+    for token in ('target=1920x1080','waiting for LG desktop','waiting for primary HDR','ready dma 1920 1080','DMA-BUF live','preview off'):
+        assert token in pv.log.getvalue(),pv.log.getvalue()
 print('PASS: desktop readiness, primary isolation, mode change and stale heartbeat')

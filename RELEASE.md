@@ -1,12 +1,12 @@
-## R13.3 · LG 副屏实时预览
+## R13.5 · 新版 PengVIn HDR 场景调色修复
 
-下载 `PV-X71QN-R13.3.zip`。这是给 RX 6950 XT、X71QN 和 SteamOS-DualScreen R6.6 的离线包。GitHub 自动生成的 Source code 缺少已编译组件。
+下载附件 **PV-X71QN-R13.5.zip**。已安装原生 R11 至 R13.4 的用户可在普通 SteamOS 桌面退出 PV，解压后运行 `bash Install.sh`。无需重装 PV、更新显卡组件或修改双屏配置。使用原来的游戏入口启动。
 
-1. 在 SteamOS 普通桌面彻底退出 PV，把 ZIP 完整解压到 Linux 主目录。在解压目录执行 `bash Install.sh`。沿用已有的 R11 至 R13.2 安装及已保存的 R13 参数。
-2. 返回游戏模式，等 LG 出现 KDE 桌面，启动已有的 PV HDR Test。键鼠在主屏时按 **Ctrl+8** 开关副屏全屏预览，使用主键盘数字行。
-3. 默认跟随显示。按 **Alt+8** 在 X71QN 矩阵前后切换。反斜杠打开面板，PgDn 翻到第三页查看连接状态。按 Ctrl+8 关闭后副屏恢复原桌面。
-4. 卸回上一个版本时先退出 PV，再执行 `bash Install.sh --restore`。
+- 修复官方 unstable 构建 `7202b57c98f8-0576a887` 已输出 HDR10、场景调色仍停在「等待匹配」的问题。保留旧版合成器支持。
+- 新增只读静态检查和 Vulkan 运行时匹配。在目标管线或参数不符合预期时保留原始绘制。进入 3D 场景后可检查面板「场景已启用」或日志中的 `scene status=1`。
+- 合入 R13.4 的 LG 副屏 16:9 居中预览。Ctrl+8 开关预览，Alt+8 切换取帧位置。仅副屏预览需要 SteamOS-DualScreen R6.6。
+- 保留现有调色和录制设置。退出 PV 后在同一目录运行 `bash Install.sh --restore` 回退。原生安装后可运行 `bash Check.sh --scene` 进行静态检查。
 
-保留主屏 HDR。LG 采用 SDR 映射，16:9 画面居中显示，最高 60 帧。预览不经过 OBS 或视频编码。输出包含 PV 已绘制的 HUD 和面板，取帧早于 Gamescope、Steam 叠加层及显示器内部处理。
+RX 6950 XT、DP-1 上的 X71QN 与上述 PV 构建已实机确认 HDR 场景匹配。其他输出和版本需要单独验证。UI 亮度仍取决于是否存在独立的 UI 图层。
 
-本版为硬件定向版本。通过 Vulkan 软件渲染、隔离 Wayland 共享内存传帧、面板和录制回归测试。RX 6950 XT 到 LG 的 DMA-BUF 直传与实际双屏表现尚待实机验证。可用 `bash Check.sh --shm` 先切换到共享内存模式，再启动 PV。
+Linux x86-64。首次使用和源码构建请参阅 README。校验文件 **SHA256SUMS** 中的路径相对于仓库根目录。

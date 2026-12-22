@@ -1,21 +1,33 @@
-# PengVIn SteamOS HDR Fix · R13.3
+# PengVIn SteamOS HDR Fix · R13.5
 
-[下载独立离线包](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/releases/download/v1.1.3/PV-X71QN-R13.3.zip) · [SHA256SUMS](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/releases/download/v1.1.3/SHA256SUMS) · [双屏环境 R6.6](https://github.com/k7Ysh5A41/SteamOS-DualScreen)
+**[下载 v1.1.5 离线安装包](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/releases/download/v1.1.5/PV-X71QN-R13.5.zip)** · [发行说明和校验文件](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/releases/tag/v1.1.5)
 
-主屏继续使用 PV 的 HDR 输出。副屏全屏显示同一帧的 SDR 预览。副屏功能需要 R6.6 的独立 KDE 桌面，不能用普通桌面的扩展显示或应急应用模式代替。可以不启用预览，原有的 HDR、录像和截图独立工作。
+修复新版 PengVIn 能输出 HDR10，但调色面板一直显示「等待匹配」、场景纸白显示「未检测到」的问题。适配已验证的官方 unstable 构建 `7202b57c98f8-0576a887`，同时保留旧合成器支持。目标环境为 Linux x86-64、SteamOS 游戏模式、RX 6950 XT 和连接 DP-1 的 X71QN。LG 副屏和 SteamOS-DualScreen R6.6 只用于可选预览。
 
-## 三步使用
+## 安装和验证
 
-1. 在 SteamOS 普通桌面退出 PV，把发行版 ZIP 完整解压到 Linux 主目录。进入解压目录执行 `bash Install.sh`，不用 sudo。无需重新安装 R6.6，保留 HDR 和录制配置。
-2. 回到游戏模式，等 LG 显示桌面，启动原有 PV HDR Test。确保 Scroll Lock 已把键鼠切回主屏。按主键盘 **Ctrl+8** 开启预览，再按一次回到 LG 桌面。每次启动默认关闭。
-3. 可用 **Alt+8** 切换取帧位置，关闭时按此组合也会打开预览。使用反斜杠键打开面板，PgDn 翻至第 3 页查看状态。收起面板可避免面板本身出现在副屏。退出 PV 后窗口会自动关闭。
+1. 在普通 SteamOS 桌面退出游戏和 PV 启动器。下载 `PV-X71QN-R13.5.zip` 并完整解压到主目录。GitHub 自动生成的 Source code 压缩包需要先运行 `python3 prepare.py` 才能还原二进制组件。
+2. 已安装原生 R11 至 R13.4 的用户在解压目录执行 `bash Install.sh`。保留原有调色、录制和启动配置，无需 sudo。首次使用请先看下方独立入口说明。
+3. 回到游戏模式，用原有入口启动 PV。进入实际 3D 场景后，按主键盘反斜杠打开面板，确认显示「场景已启用」且场景纸白可调。仅显示「X71QN 矩阵已启用」只能确认输出矩阵状态。
+
+安装后可在普通桌面执行 `bash Check.sh --scene`，只读检查当前官方 PV 的着色器。静态检查未命中时，运行时还会核对 Vulkan 模块、采样器布局、管线和绘制参数。独立入口直接使用运行时匹配。若没有匹配，插件保留对应的原始绘制。
+
+实机已确认上述构建的 HDR 场景管线匹配成功。可在 `~/PV-R13.log` 中检索 `scene status=1` 确认场景管线生效。UI 亮度取决于 PV 是否提供可分离的 UI 层。其他显示器、接口或后续 PV 构建仍需分别验证。
+
+## LG 副屏预览
+
+LG 保持 2560×1080，预览按 16:9 居中。副屏需要 R6.6 的独立 KDE 桌面。键鼠在主屏时，按 **Ctrl+8** 开关预览，按 **Alt+8** 切换取帧位置。预览默认关闭。用反斜杠键打开面板，PgDn 翻至第三页查看预览状态。退出 PV 后预览窗口自动关闭。
 
 | 模式 | 取帧点与色彩处理 |
 | --- | --- |
 | 跟随显示（默认） | 读取已经过 X71QN 专属色域映射的 RGB10 帧，用这台屏幕的原色坐标还原亮度与颜色，再为 LG 转成 SDR。保留主屏色域压缩造成的变化。关闭矩阵时直接按 BT.2020 解释。 |
 | 修正前 | 读取场景调色与界面合成后的标准 HDR10 帧，略过专用矩阵。色彩转换沿用 R13.2 截图的 203 nit 参考白与高光压缩。 |
 
-两者都在 Gamescope 处理和显示器内部处理之前。可以复用主屏的构图与调色，不能复制显示器发出的实际亮度。LG 以 2560×1080 SDR 全屏呈现，16:9 片源居中显示 1920×1080，两边各留 320 像素。源画幅改变时按比例缩放。帧率上限为副屏刷新率或 60 FPS 中较低者。预览不复制声音，不写录像文件，不要求 OBS、Decky 或 VAAPI。
+两者都在 Gamescope 处理和显示器内部处理之前。可以复用主屏的构图与调色，不能复制显示器发出的实际亮度。副屏预览缓冲区为 **1920×1080 SDR**。LG 保持 2560×1080，KWin 将 16:9 全屏窗口居中，两边各留 320 像素。两侧的留白在窗口之外。副屏可用区域较小时，预览按比例缩小。输入画幅不同会在 16:9 画面内部补边，保留完整画面。
+
+若 OBS 在副屏会话能列出窗口，请用窗口采集选择 `PengVIn  ·  HDRFIX  /  LG`。采集整个屏幕时仍会得到 2560×1080。未实测 R6.6 会话的 OBS 窗口采集。
+
+帧率上限为副屏刷新率或 60 FPS 中较低者。预览不复制声音，不写录像文件，不要求 OBS、Decky 或 VAAPI。
 
 GPU 完成缩放和色域映射。满足导出条件时，工作线程通过 DMA-BUF 把缓冲区交给副屏 KWin。驱动或桌面不支持时，使用 Wayland 共享内存，由后台线程复制已转换的 SDR 帧。缓冲区忙时丢弃预览帧。仍有额外 GPU、显存带宽及同步开销。仅连接 R6.6 当前用户的独立副屏 Wayland 套接字，不重启桌面，不改键鼠切换、系统色彩管理或 PV 核心。
 
@@ -27,7 +39,7 @@ GPU 完成缩放和色域映射。满足导出条件时，工作线程通过 DMA
 - 普通桌面运行 `bash Check.sh --preview` 可检查安装文件。游戏模式的连接过程记录在 `~/PV-R13.log`，检索 LG。无需挂载 Windows 盘。
 - 退出 PV 后在同一版本解压目录执行 `bash Install.sh --restore`，还原升级前的启动器和监控插件。若需卸载旧版本，按升级的反序依次回退。
 
-本地验证使用软件 Vulkan 与隔离的 Wayland 合成器。DMA-BUF 路径、实体显示器观感及对游戏帧率的影响尚未在 RX 6950 XT 双屏主机上测量。
+此前的预览验证使用软件 Vulkan 与隔离的 Wayland 合成器。DMA-BUF 路径、实体显示器观感及对游戏帧率的影响尚未在 RX 6950 XT 双屏主机上测量。
 
 ## 截图与录像
 
@@ -36,22 +48,22 @@ GPU 完成缩放和色域映射。满足导出条件时，工作线程通过 DMA
 
 JXR 是线性 scRGB RGBA 半浮点，80 nit 对应 1.0。PNG 使用 sRGB，按 203 nit 参考白转换，高光平滑压缩并限制超色域色度。需要支持 HDR 的查看器显示 JXR。使用主屏实际输出尺寸截图，录制输出尺寸独立设置。反斜杠打开面板，PgDn 到第 3 页选择输出分辨率，左右调节，Enter 保存，下次开始录制时生效。
 
-支持从 R11、R12、R13、R13.1 升级。请彻底退出 PV，在解压目录执行 bash Install.sh。回退用 bash Install.sh --restore。截图助手使用 Debian libjxr0t64 1.2，许可见 src/JXR-LICENSE.txt。重编译安装 libjxr-dev 和 zlib1g-dev，执行 bash src/build-shot.sh。
+截图助手使用 Debian libjxr0t64 1.2，许可见 src/JXR-LICENSE.txt。重编译安装 libjxr-dev 和 zlib1g-dev，执行 bash src/build-shot.sh。
 
 
 适用于原生 SteamOS 游戏模式下的 RX 6950 XT、X71QN 与 PengVIn。保留 R12 的场景调节与矩阵，新增进程内取帧、独立编码进程和统一的右下角面板。
 
-## 从 R11、R12、R13、R13.1 或 R13.2 升级
+## 原生安装器与回退
 
 1. 彻底退出 PV。在 SteamOS 桌面模式把压缩包解压到主目录。
 2. 在含 Install.sh 的目录打开终端，执行下面一条命令。安装后会自动检查本机 4K HEVC Main10 初始化和播放设备回环。检查只使用几帧合成画面，音频送往空输出，不保存声音。
-3. 回到游戏模式，继续启动已有的 PV HDR Test。保留正常的 HDR 和系统色彩管理设置。
+3. 回到游戏模式，从已有的 PV 入口启动游戏。保留正常的 HDR 和系统色彩管理设置。
 
 ```bash
 bash Install.sh
 ```
 
-不需要 sudo、Proton、Distrobox 或 Flatpak。安装器只接受未修改的 R11、R12、R13、R13.1、R13.2 或本版文件。首次启用会读取原生 R12 已保存的调色配置，之后的 R13 设置另存。退出 PV 后执行 `bash Install.sh --restore` 恢复原版文件。回退保留录像与配置。
+不需要 sudo、Proton、Distrobox 或 Flatpak。安装器只接受未修改的 R11、R12、R13、R13.1、R13.2、R13.3、R13.4 或本版文件。首次启用会读取原生 R12 已保存的调色配置，之后的 R13 设置另存。退出 PV 后执行 `bash Install.sh --restore` 恢复原版文件。回退保留录像与配置。安装器会在控制器和监控插件旁各保存一份 `.pre-r13.5` 回退文件，成功还原后移除。重复运行安装器不再生成新的副本。现有兼容版仅在校验通过时保留本机诊断扩展。
 
 ## 右下角统一面板
 
@@ -82,7 +94,7 @@ bash Install.sh
 
 默认目录为 `~/Videos/PengVIn/`。想存到其他盘，请先在 Dolphin 挂载该盘并创建目录。运行 `bash Check.sh --output "/已存在的绝对目录"` 保存路径。执行 `bash Check.sh --output default` 恢复默认。路径配置位于 `~/.config/PengVIn/recording-r13.txt`。使用跨系统分区前确认它可写、容量充足，录制时不要卸载。
 
-离线包自带 FFmpeg 7.1.6 和 ffprobe。安装时先检查现有工具。如果没有或缺少必要功能，就把专用版安装到 `~/.local/share/PengVIn/native-r3/x71qn-r13.3/`。它们只供此启动器调用，系统软件和其他程序的 PATH 不变。专用版支持 HEVC VAAPI、P010、HDR 标记、Matroska、AAC 和 PulseAudio 系统声音输入。需保留系统提供的 libva.so.2、libva-drm.so.2、libpulse.so.0 和 AMD Mesa 硬编驱动。
+离线包自带 FFmpeg 7.1.6 和 ffprobe。安装时先检查现有工具。如果没有或缺少必要功能，就把专用版安装到 `~/.local/share/PengVIn/native-r3/x71qn-r13.4/`。它们只供此启动器调用，系统软件和其他程序的 PATH 不变。专用版支持 HEVC VAAPI、P010、HDR 标记、Matroska、AAC 和 PulseAudio 系统声音输入。需保留系统提供的 libva.so.2、libva-drm.so.2、libpulse.so.0 和 AMD Mesa 硬编驱动。
 
 若已有的 FFmpeg 通过功能检查却在运行时失败，可退出 PV 后执行 `bash Install.sh --bundled` 强制启用随包版本。运行 `bash Check.sh` 可单独复检。若只提示声音回环不可用，可先在第三页关闭声音试录。若提示缺少渲染节点或硬编初始化失败，需检查本机显卡、驱动和访问权限。检查使用六帧 4K 合成画面，不能测出游戏实际能否维持每秒 60 帧。
 
@@ -117,21 +129,26 @@ bash Launch.sh /绝对路径/原生PV程序 [原启动参数...]
 ## 从源码构建
 
 从 GitHub 仓库检出后先执行 `python3 prepare.py`，会校验并从仓库自带的分卷和增量组件还原运行库、FFmpeg 源码和完整 ZIP。发行版压缩包内已经含有完整源码、运行库和编译脚本。预览需要 libwayland-client、wayland-scanner 和 wayland-protocols 开发包。独立的 Wayland 测试还需 libwayland-server。预览可在构建图层后运行以下测试。
-    
+
 ```bash
 bash tests/wayland.sh
-g++ -std=c++17 -O2 tests/preview.cpp -l:libvulkan.so.1 -pthread -o /tmp/pv-preview-test
+g++ -std=c++17 -O2 -Iheaders/include tests/preview.cpp -l:libvulkan.so.1 -pthread -o /tmp/pv-preview-test
 /tmp/pv-preview-test
 ```
 
 
-需要 Linux x86-64、Python 3.11+、Pillow、Noto Sans CJK Bold、GCC/G++、Rust 1.85+、Vulkan 开发头文件、glslangValidator 和 SPIRV-Tools。构建时离线生成字体标签和着色器，无需 Windows 文件或游戏资源。
+构建图层和面板需要 Linux x86-64、Python 3.11+、Pillow、Noto Sans CJK Bold 和 GCC/G++。发行包包含本次构建所用的着色器头文件及精简版 Vulkan-Headers。运行 `bash tests/scene.sh` 可在无 GPU 环境测试场景判断、调色控制、UI 分离和回退。安装 libshaderc.so.1 时会额外验证三种编译优化级别。
+
+需要重新生成着色器时，现代合成器执行 `python3 -B build_shaders.py`（使用 libshaderc.so.1），旧合成器与矩阵、截图和预览内核执行 `bash src/regenerate-legacy.sh`（需要 Rust 1.85+、glslangValidator 和 SPIRV-Tools）。完成后再次编译图层。
 
 ```bash
 bash src/build.sh
 bash src/build-layer.sh
 bash src/build-preview.sh
 bash src/test.sh
+bash tests/scene.sh
+python3 tests/desktop.py
+bash tests/wayland.sh
 python3 tests/recording.py
 python3 package.py --build
 python3 package.py --verify
@@ -142,6 +159,10 @@ python3 package.py --verify
 ## 许可与来源
 
 GPL-3.0-or-later，详见 [LICENSE](LICENSE)。合成器生成器改编自 PengVIn 的 pengvin-vk compose.rs 和 compose/hdr.rs，并使用 PengVIn Native Mod SDK。色调曲线参考 sov87/hdr-larp v1.3.0 的 Vanilla+ 与 scene_rdx。相关上游声明见 [R12-NOTICES.txt](src/R12-NOTICES.txt)。面板使用 Noto Sans CJK SC 字形，见 [Noto-LICENSE.txt](src/Noto-LICENSE.txt)。不包含游戏资源、PV 主程序、ReShade 或 Windows 插件。
+
+## 源码和许可
+
+新版合成器适配使用 [PengVIn 7202b57c 的 GLSL](https://github.com/LloydNicholson/PengVIn/tree/7202b57c98f88aa8a8092e058fbd2d0b77c1346e/crates/pengvin-vk/src/vk/compose) 和本项目的调色代码。见 `src/quad.vert`、`src/pixel.frag`、`src/plane.frag`、`src/pq.glsl`、`src/colour.glsl`、`build_shaders.py`、`LICENSE` 和 `src/R12-NOTICES.txt`。随包头文件来自 [Vulkan-Headers v1.3.296](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.3.296/include)，许可随附在 `headers/`。
 
 ## 随附的独立工具
 

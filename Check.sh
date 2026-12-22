@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")"
-root="$HOME/.local/share/PengVIn/native-r3/x71qn-r13.3"
+root="$HOME/.local/share/PengVIn/native-r3/x71qn-r13.5"
 cfg="$HOME/.config/PengVIn"
 case "${1:-}" in
+ --scene)
+    probe="$root/scene_probe.py"
+    [[ -f "$probe" && ! -L "$probe" ]] || { echo '请先安装 R13.5。';exit 1; }
+    if ! /usr/bin/python3 -I -B "$probe" "$HOME/.local/share/PengVIn/current/pengvin"; then
+        echo '静态检查未命中。游戏运行时还会核对 Vulkan 管线。'
+        exit 1
+    fi
+    echo '静态检查已命中。实际使用场景管线请查看 ~/PV-R13.log 中的 scene status=1。'
+    exit 0;;
  --preview)
     for f in pv-preview libX71QN.so X71QN.json; do
         [[ -f "$root/$f" ]] || { echo "未找到已安装的 $f";exit 1; }
@@ -26,7 +35,7 @@ case "${1:-}" in
     fi;exit 0;;
  --check|--output) ;;
  '') set -- --check;;
- *) echo '可用参数 --check、--output 目录、--preview、--shm、--auto';exit 2;;
+ *) echo '可用参数 --check、--output 目录、--scene、--preview、--shm、--auto';exit 2;;
 esac
 rec="$root/recorder.py"
 if [[ ! -f "$rec" ]]; then rec=recorder.py; fi

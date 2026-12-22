@@ -1,4 +1,4 @@
-# PV-R13.3 native
+# PV-R13.5 native | Gamescope 3.17.2 compatibility
 import ctypes as C, os, subprocess, signal, time, fcntl, sys, re, tempfile, shutil
 from pathlib import Path
 home=Path.home()
@@ -6,7 +6,7 @@ if (home/".config/PengVIn/preview-shm").is_file():os.environ["PV_MIRROR_SHM"]="1
 base=home/'.local/share/PengVIn/native-r3'
 standalone=sys.argv[1:2]==['--standalone']
 native=base/'launch.sh'
-layer_dir=base/'x71qn-r13.3'
+layer_dir=base/'x71qn-r13.5'
 if standalone:
     base=home/'.local/share/PengVIn/hdr-r13'
     layer_dir=Path(__file__).resolve().parent
@@ -79,25 +79,33 @@ class Reader:
         f.replace(self.status)
     def feed(self,line):
         line=re.sub(r'\x1b\[[0-9;]*m','',line)
+        event=None
         if 'title swapchain recreated' in line:
+            event='title swapchain recreated'
             match=re.search(r'\bcolor_space=(\d+)',line)
             cs=int(match[1]) if match else None
+        elif 'HDR10 swapchain metadata set' in line:
+            # PengVIn only sets this on a successfully created HDR10 chain.
+            # A display probe, menu preference or DRM signal is insufficient.
+            event='HDR10 swapchain metadata set'
+            cs=1000104008
+        if event:
             mode={1000104008:1,0:0}.get(cs,-1)
             if self.last.get('cs')!=cs or 'cs' not in self.last:
                 self.report(mode)
                 self.last['cs']=cs
-                note('PV output='+{1:'HDR10',0:'SDR',-1:'unknown'}[mode]+' '+line[line.index('title swapchain recreated'):][:200])
-        for tag in ('HDR mode:','HDR10 probe:','HDR: display luminance','HDR10 swapchain metadata','HardwareMonitor 1.8 loaded'):
+                note('PV output='+{1:'HDR10',0:'SDR',-1:'unknown'}[mode]+' '+line[line.index(event):][:200])
+        for tag in ('HDR mode:','HDR10 probe:','HDR: display luminance','HDR10 swapchain metadata','HardwareMonitor 1.'):
             if tag in line:
                 msg=line[line.index(tag):][:4096]
                 if msg!=self.last.get(tag):note(msg);self.last[tag]=msg
     def poll(self):
-        if not self.source:
+        if standalone and not self.source:
             choices=[p for p in self.folder.glob('*.log') if p not in self.old and not p.name.endswith('.kernel.log') and not p.is_symlink()]
             if choices:
                 self.source=max(choices,key=lambda p:p.stat().st_mtime_ns)
                 note('reading new PV run log: '+self.source.name)
-        self.scan(home/'PV-Native.log',bool(self.source))
+        self.scan(home/'PV-Native.log',bool(self.source and self.source.is_file() and not self.source.is_symlink()))
         if self.source:self.scan(self.source,False)
     def scan(self,p,wsi_only):
         if not p.is_file() or p.is_symlink():return
@@ -111,13 +119,19 @@ class Reader:
             if not end and len(data)==4<<20:end=len(data)
             self.paths[p]=pos+end
             for l in data[:end].splitlines():
+                if not standalone and p==home/'PV-Native.log' and l.startswith(b'run '):
+                    # Follow this launch, never an unrelated run or a path supplied by a log.
+                    m=re.fullmatch(rb'run (\d{8}-\d{6}-\d+), log (.+)',l)
+                    if m:
+                        self.source=None;wsi_only=False
+                        src=self.folder/(m[1].decode()+'.log')
+                        if os.fsencode(src)==m[2] and src not in self.old and src.is_file() and not src.is_symlink():
+                            self.source=src;wsi_only=True
+                            note('reading current PV run log: '+src.name)
                 if any(t in l for t in (b'server hdr output enabled:',b'hdr formats exposed to client:',b'layer client flags:',b'canBypassXWayland:',b'Creating swapchain for',b'colorSpace:',b'colorspace:')):
                     line=l.decode(errors='replace').strip()[:280]
                     if line not in self.last and len(self.last)<80:
                         note('WSI '+line);self.last[line]=True
-                if b'HDR10 swapchain metadata' in l:
-                    plain=re.sub(r'\x1b\[[0-9;]*m','',l.decode(errors='replace'))
-                    self.feed(plain)
                 if wsi_only:continue
                 if b'HDR' in l or b'title swapchain recreated' in l or b'HardwareMonitor' in l:
                     self.feed(l.decode(errors='replace'))
@@ -418,10 +432,47 @@ def is_panel(s):
     target=(.68555,.30859,.26465,.66797,.15039,.05762)
     return len(a)==8 and all(abs(v-w)<.0005 for v,w in zip(a,target))
 
+def pq_connector(s):
+    rows=re.findall(r'^(card\d+-DP-1) connected enabled (.*)$',s,re.M)
+    if len(rows)!=1:return None
+    name,properties=rows[0]
+    return name if 'Colorspace=BT2020_RGB' in properties.split() and 'EOTF=2 (PQ)' in properties else None
+
+def layer_path(env):
+    # Vulkan ignores ADD when a nonempty override is present. Keep all
+    # inherited directories (including Gamescope WSI) and system defaults.
+    var='VK_IMPLICIT_LAYER_PATH'
+    if not env.get(var):
+        env.pop(var,None)
+        var='VK_ADD_IMPLICIT_LAYER_PATH'
+    folder=str(layer_dir)
+    paths=[p for p in env.get(var,'').split(os.pathsep) if p and p!=folder]
+    env[var]=os.pathsep.join([folder,*paths])
+    return var
+
+def scene_probe(status):
+    probe=layer_dir/'scene_probe.py'
+    core=home/'.local/share/PengVIn/current/pengvin'
+    if standalone or probe.is_symlink() or not probe.is_file():return
+    try:
+        proc=subprocess.run(['/usr/bin/python3','-I','-B',str(probe),str(core)],
+            stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=2.5)
+        lines=proc.stdout.splitlines()
+        for line in lines:
+            if line.startswith('R13 '):note(line[:300])
+        if proc.returncode or not lines or len(lines)>10 or not re.fullmatch(r'X71SCENE1 \d+ \d+ [2-8]',lines[1]):
+            note('R13 static signatures incomplete; Vulkan runtime scene verification enabled');return
+        table=lines[1:]
+        if len(table)-1!=int(table[0].split()[-1]) or not all(re.fullmatch(r'(?:-2|10[1-7]) \d{3,5} [0-9a-f]{16}',row) for row in table[1:]):return
+        replace(status/'scene-map','\n'.join(table)+'\n')
+    except (OSError,ValueError,IndexError,subprocess.TimeoutExpired) as e:
+        note('R13 optional scene probe skipped '+type(e).__name__)
+
 class Control:
     def __init__(self,status,x):
         self.status=status
-        self.layer_pos=0;self.state=-1;self.matches=False
+        self.layer_pos=0;self.state=-1;self.matches=False;self.connector=None
+        self.layer_deadline=None
         self.steps=status/'steps';self.steps.touch()
         self.scene_status=-1
         self.ui_status=-1
@@ -463,19 +514,35 @@ class Control:
     def record(self,phase,x,hdr):
         s=helper('--drm-status',timeout=3)
         if phase=='startup':
+            game=bool(os.environ.get('GAMESCOPE_WAYLAND_DISPLAY') or 'gamescope' in os.environ.get('XDG_CURRENT_DESKTOP','').lower())
+            if game and x.get('DISPLAY_HDR_ENABLED')!=0 and not (pq_connector(s) and is_panel(s)):
+                # On a modeset Gamescope's root-window feedback can precede DRM.
+                deadline=time.monotonic()+1.5
+                for attempt in range(3):
+                    time.sleep(.2)
+                    left=deadline-time.monotonic()
+                    if left<.15:break
+                    retry=helper('--drm-status',timeout=left)
+                    if retry:s=retry
+                    if pq_connector(s) and is_panel(s):
+                        note('R13 DP-1 matched on retry '+str(attempt+1))
+                        break
             self.ref=reference(s)
-            self.matches=is_panel(s) and bool(os.environ.get('GAMESCOPE_WAYLAND_DISPLAY') or 'gamescope' in os.environ.get('XDG_CURRENT_DESKTOP','').lower())
+            self.connector=pq_connector(s)
+            self.matches=bool(game and self.connector and is_panel(s))
             if self.matches:
-                folder=str(layer_dir)
-                var='VK_ADD_IMPLICIT_LAYER_PATH'
-                self.env[var]=os.pathsep.join(filter(None,[folder,self.env.get(var)]))
+                scene_probe(self.status)
+                var=layer_path(self.env)
                 self.env.update(PV_X71_SESSION=str(self.status),PV_X71QN_HDR='1')
-                note('R13 matching X71QN startup metadata on DP-1, native layer requested')
+                note('R13 matching X71QN startup metadata on DP-1, native layer requested via '+var+
+                     ' manifest='+str((layer_dir/'X71QN.json').is_file())+
+                     ' library='+str((layer_dir/'libX71QN.so').is_file())+
+                     ' skip_set='+str('PV_X71QN_SKIP' in self.env))
             else:
                 note('R13 no matching DP-1 HDR game session, using original')
                 replace(self.status/'pv-matrix',2)
         ok=self.status/'panel-ok'
-        if self.matches and signal_code(s)==1 and re.search(r'^card[0-9]+-DP-1 connected enabled .*Colorspace=BT2020_RGB .*EOTF=2 ',s,re.M):
+        if self.matches and self.connector==pq_connector(s):
             if not ok.exists():ok.touch()
         else:ok.unlink(missing_ok=True)
 
@@ -493,6 +560,12 @@ class Control:
             if phase!='startup':replace(self.status/'pv-mode',0 if copied else 1)
     def tick(self,hdr):
         self.read_layer()
+        if self.matches and self.state==-1 and value(self.status/'pv-output') in ('0','1'):
+            if self.layer_deadline is None:self.layer_deadline=time.monotonic()+3
+            if self.layer_deadline and time.monotonic()>=self.layer_deadline:
+                self.layer_deadline=0
+                note('R13 title chain active, '+('layer loaded but no swapchain reported' if self.layer_pos else 'no Vulkan layer session seen yet'))
+                sync_log()
         count=self.steps.stat().st_size
         key=(count!=self.pos);self.pos=count
         if not key and time.monotonic()<self.next_check:return
@@ -536,6 +609,9 @@ class Preview:
         if self.state!=code:
             replace(self.st/'mirror-status',code)
             self.state=code
+            label=('off','starting','DMA-BUF live','SHM live','waiting for LG desktop',
+                   'waiting for primary HDR','failed','closed')[code]
+            note('LG preview '+label)
     def stop(self):
         (self.st/'mirror-target').unlink(missing_ok=True)
         if self.child:
@@ -574,6 +650,7 @@ class Preview:
                 self.reset()
             return
         now=time.monotonic()
+        if self.request!=mode:note('LG preview request mode='+mode+' target=1920x1080')
         self.request=mode
         if self.failed:return
         screen=lg_socket(self.root)

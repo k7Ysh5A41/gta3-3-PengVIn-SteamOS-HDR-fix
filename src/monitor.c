@@ -444,7 +444,7 @@ bool pengvin_mod_entry(const pengvin_host_api_t *host,pengvin_mod_callbacks_t *c
     }
     *cb=(pengvin_mod_callbacks_t){.size=sizeof(*cb),.overlay=draw,.on_key=key,.shutdown=finish};
     if(host->log) {
-        static const char msg[]="HardwareMonitor 1.9 loaded | Ctrl+8: LG | Backslash: panel, 6: start, 7: stop | AMD 1002:73a5";
+        static const char msg[]="HardwareMonitor 1.9.2 loaded | Ctrl+8: LG | Backslash: panel, 6: start, 7: stop | AMD 1002:73a5";
         host->log(host->ctx,PENGVIN_LOG_INFO,(pengvin_utf8_t){(const uint8_t*)msg,sizeof(msg)-1});
     }
     return true;

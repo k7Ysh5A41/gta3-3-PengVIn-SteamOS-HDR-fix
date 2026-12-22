@@ -19,21 +19,24 @@ jobs:
           set -euo pipefail
           python3 prepare.py
           sha256sum -c dist/SHA256SUMS
-          unzip -q dist/PV-X71QN-R13.3.zip -d "$RUNNER_TEMP/check"
-          bash "$RUNNER_TEMP/check/PV-X71QN-R13.3/src/test.sh"
-          python3 "$RUNNER_TEMP/check/PV-X71QN-R13.3/tests/desktop.py"
+          unzip -q dist/PV-X71QN-R13.5.zip -d "$RUNNER_TEMP/check"
+          bash "$RUNNER_TEMP/check/PV-X71QN-R13.5/src/test.sh"
+          python3 "$RUNNER_TEMP/check/PV-X71QN-R13.5/tests/desktop.py"
+          bash "$RUNNER_TEMP/check/PV-X71QN-R13.5/tests/scene.sh"
+          cat dist/R13.2.part-* > "$RUNNER_TEMP/previous.zip"
+          python3 "$RUNNER_TEMP/check/PV-X71QN-R13.5/tests/install.py" "$RUNNER_TEMP/previous.zip"
       - name: Check paired HDR and SDR screenshot output
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/check/PV-X71QN-R13.3"
+          cd "$RUNNER_TEMP/check/PV-X71QN-R13.5"
           truncate -s 65536 black.raw
           ./pv-shot 128 128 0 black.raw black.jxr black.png
           test -s black.jxr && test -s black.png
       - uses: actions/upload-artifact@v4
         with:
-          name: PengVIn-HDR-R13.3
+          name: PengVIn-HDR-R13.5
           path: |
-            dist/PV-X71QN-R13.3.zip
+            dist/PV-X71QN-R13.5.zip
             dist/SHA256SUMS
       - name: Publish stable versions only
         env:
@@ -42,5 +45,9 @@ jobs:
           set -euo pipefail
           tag=$(cat VERSION)
           if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            gh release create "$tag" --target "$GITHUB_SHA" --title "PengVIn SteamOS HDR Fix $tag" --notes-file RELEASE.md dist/PV-X71QN-R13.3.zip dist/SHA256SUMS
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag already exists. Keeping its original assets."
+              exit 0
+            fi
+            gh release create "$tag" --target "$GITHUB_SHA" --title "PengVIn SteamOS HDR Fix $tag" --notes-file RELEASE.md dist/PV-X71QN-R13.5.zip dist/SHA256SUMS
           fi

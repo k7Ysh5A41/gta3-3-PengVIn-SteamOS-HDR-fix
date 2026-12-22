@@ -29,6 +29,7 @@ static struct wl_surface *surface;
 static struct wl_buffer *pictures[LG_SLOTS];
 static int stream=-1,configured,linear,closed,is_dma,w=LG_WIDTH,h=LG_HEIGHT;
 static unsigned frames,leases;
+static int bound_w=LG_WIDTH,bound_h=LG_HEIGHT;
 static void ping(void *d,struct xdg_wm_base *wm,uint32_t s){xdg_wm_base_pong(wm,s);}
 static const struct xdg_wm_base_listener wmListener={.ping=ping};
 static void format(void *u,struct zwp_linux_dmabuf_v1 *d,uint32_t f){}
@@ -38,7 +39,7 @@ static void modifier(void *u,struct zwp_linux_dmabuf_v1 *d,uint32_t f,uint32_t h
 }
 static const struct zwp_linux_dmabuf_v1_listener dmaListener={format,modifier};
 static void add(void *data,struct wl_registry *r,uint32_t id,const char *s,uint32_t v){
- if(!strcmp(s,"wl_compositor"))comp=wl_registry_bind(r,id,&wl_compositor_interface,1);
+ if(!strcmp(s,"wl_compositor"))comp=wl_registry_bind(r,id,&wl_compositor_interface,v>=3?3:1);
  else if(!strcmp(s,"wl_shm"))shm=wl_registry_bind(r,id,&wl_shm_interface,1);
  else if(!strcmp(s,"xdg_wm_base")){
   shell=wl_registry_bind(r,id,&xdg_wm_base_interface,1);xdg_wm_base_add_listener(shell,&wmListener,NULL);
@@ -52,12 +53,31 @@ static void gone(void *u,struct wl_registry *r,uint32_t name){}
 static const struct wl_registry_listener registry={add,gone};
 static void configure(void *d,struct xdg_surface *s,uint32_t serial){
  xdg_surface_ack_configure(s,serial);
- if(viewport)wp_viewport_set_destination(viewport,w,h);
+ // xdg-shell gives fullscreen bounds, not an invitation to stretch the
+ // content. A smaller fullscreen surface is centred by the compositor.
+ int units=LG_WIDTH/16;
+ if(bound_w/16<units)units=bound_w/16;
+ if(bound_h/9<units)units=bound_h/9;
+ if(units<1){closed=1;return;}
+ if(viewport){
+  w=16*units;h=9*units;
+  wp_viewport_set_destination(viewport,w,h);
+ }else{
+  // Old compositors can still shrink using an exact integer buffer scale.
+  int scale=1;
+  while((LG_WIDTH/16)%scale || LG_WIDTH/16/scale>units)++scale;
+  if(wl_surface_get_version(surface)>=WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION)
+   wl_surface_set_buffer_scale(surface,scale);
+  else if(scale!=1){closed=1;return;}
+  w=LG_WIDTH/scale;h=LG_HEIGHT/scale;
+ }
+ if(configured)printf("resize %d %d\n",w,h);
  configured=1;
 }
 static const struct xdg_surface_listener surfListener={.configure=configure};
 static void resize(void *d,struct xdg_toplevel *top,int32_t width,int32_t height,struct wl_array *states){
- if(width>0&&height>0){w=width;h=height;}
+ if(width>0)bound_w=width;
+ if(height>0)bound_h=height;
 }
 static void close_cb(void *d,struct xdg_toplevel *top){closed=1;}
 static const struct xdg_toplevel_listener topListener={.configure=resize,.close=close_cb};
@@ -163,6 +183,7 @@ int main(int argc,char **argv){
  xdg_toplevel_set_fullscreen(top,NULL);
  wl_surface_commit(surface);
  while(!configured&&!closed)if(wl_display_dispatch(display)<0)return 3;
+ if(closed)return 0;
  if(closed)return 0;
  printf("ready %s %d %d\n",linear?"dma":"shm",w,h);
  int result=loop(listener);

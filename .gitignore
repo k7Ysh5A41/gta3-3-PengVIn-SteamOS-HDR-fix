@@ -17,3 +17,5 @@ libjxrglue.so.0
 dist/PV-X71QN-R13.3.zip
 src/mirror.h
 pv-preview
+headers/
+dist/PV-X71QN-R13.5.zip

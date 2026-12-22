@@ -12,7 +12,7 @@ def install(path,data):
     p.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=p.parent,delete=False) as f:
         f.write(data)
-        os.fchmod(f.fileno(),0o644 if path.endswith(('.h','.xz')) else 0o755)
+        os.fchmod(f.fileno(),0o755 if path in ('media/ffmpeg','media/ffprobe','pv-shot','pv-preview','libX71QN.so','HardwareMonitor/HardwareMonitor.so') else 0o644)
     os.replace(f.name,p)
 original=b''.join(P(f'dist/R13.2.part-{i:02}').read_bytes() for i in range(15))
 if sha(original)!='cdc0993f48d944c320e905427308cda18a742980c4f248812ec1c2b095dbfade':
@@ -21,8 +21,13 @@ with zipfile.ZipFile(io.BytesIO(original)) as z:
     for name in ['media/ffmpeg_7.1.6.orig.tar.xz','media/ffmpeg','media/ffprobe',
                  'libjxrglue.so.0','libjpegxr.so.0','pv-shot']:
         install(name,z.read('PV-X71QN-R13.2/'+name))
-with zipfile.ZipFile('dist/R13.3-components.zip') as z:
-    for name in ['libX71QN.so','pv-preview','HardwareMonitor/HardwareMonitor.so','src/masks.h']:
+payload=P('dist/R13.5-components.zip').read_bytes()
+if sha(payload)!='438da3142faab6612557f25389d5ed04273d4a09118c44000334b2b08a6235fb':
+    raise SystemExit('R13.5 component checksum mismatch')
+with zipfile.ZipFile(io.BytesIO(payload)) as z:
+    for name in z.namelist():
+        if P(name).is_absolute() or '..' in P(name).parts:
+            raise SystemExit('Unexpected component name')
         install(name,z.read(name))
 expected=P('dist/SHA256SUMS').read_bytes()
 installer=P('Install.sh').read_bytes()

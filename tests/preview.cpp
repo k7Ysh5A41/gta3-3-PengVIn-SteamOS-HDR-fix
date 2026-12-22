@@ -12,7 +12,8 @@ uint32_t pq(double n){
  double a=pow(n/10000.,2610./16384.);
  return round(1023*pow((3424./4096.+2413./128.*a)/(1+2392./128.*a),2523./32.));
 }
-int main(){
+int main(int argc,char **argv){
+ static_assert(LG_WIDTH==1920 && LG_HEIGHT==1080);
  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};app.apiVersion=VK_API_VERSION_1_2;
  VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};ci.pApplicationInfo=&app;
  VkInstance instance;VK(vkCreateInstance(&ci,nullptr,&instance));
@@ -35,7 +36,7 @@ int main(){
   assert(a.memoryTypeIndex<d.memory.memoryTypeCount);
   VkDeviceMemory m;VK(d.AllocateMemory(d.dev,&a,nullptr,&m));return m;
  };
- Chain c{};c.w=320;c.h=180;
+ Chain c{};c.w=argc>1?atoi(argv[1]):320;c.h=180;
  VkBufferCreateInfo b{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};b.size=c.w*c.h*4;
  b.usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT;
  VK(d.CreateBuffer(d.dev,&b,nullptr,&c.buf));
@@ -80,7 +81,9 @@ int main(){
  for(int k=0;k<6;k++){
   c.bgr=k%2;g.post=k>=2;
   for(unsigned i=0;i<c.w*c.h;i++){
-   unsigned x=i%c.w, r=pq(x<80?0:x<160?20:x<240?203:420),v=x>=240?0:r;
+   unsigned x=i%c.w, y=i/c.w, band=x*4/c.w;
+   unsigned r=pq(!band?0:band==1?20:band==2?203:420),v=band==3?0:r;
+   if(x==0||x==c.w-1||y==0||y==c.h-1)r=v=pq(203);
    src[i]=0xc0000000|(c.bgr?r<<20:r)|(v<<10)|(c.bgr?v:v<<20);
   }
   if(!g.post){send(upload);VK(d.ResetFences(d.dev,1,&fence));}
@@ -91,12 +94,19 @@ int main(){
   g.pollReady(d);
   pollfd po{fd[1],POLLIN,0};assert(poll(&po,1,2000)>0);
   auto &i=slots[k];assert(recv(fd[1],&i,1,0)==1&&i<3);
-  uint32_t *p=(uint32_t*)m.maps[i]+540*LG_WIDTH;
-  assert(p[0]==0xff000000u&&p[319]==p[0]&&p[2240]==p[0]&&p[2559]==p[0]);
-  auto gray=p[1000]&255, light=p[1550]&255;
-  assert(gray>80&&gray<100&&light>225&&light<240);
-  assert(((p[2050]>>16)&255)==255&&(p[2050]&255)<210);
-  printf("PASS frame %d post=%d bgr=%d black=%08x gray=%u white=%u red=%08x\n",k,g.post,c.bgr,p[0],gray,light,p[2050]);
+  auto *out=(uint32_t*)m.maps[i];
+  int tw=c.w==240?1440:1920,th=c.w==480?720:1080;
+  int left=(LG_WIDTH-tw)/2,top=(LG_HEIGHT-th)/2;
+  auto *p=out+540*LG_WIDTH+left;
+  auto gray=p[3*tw/8]&255, light=p[5*tw/8]&255, red=p[7*tw/8];
+  assert(p[tw/8]==0xff000000u&&gray>80&&gray<100&&light>225&&light<240);
+  assert(((red>>16)&255)==255&&(red&255)<210);
+  for(int y: {top,top+th-1}){
+   for(int x: {left,left+tw-1})assert((out[y*LG_WIDTH+x]&255)>225);
+  }
+  if(left)assert(p[-1]==0xff000000u&&p[tw]==0xff000000u);
+  if(top)assert(out[(top-1)*LG_WIDTH+960]==0xff000000u&&out[(top+th)*LG_WIDTH+960]==0xff000000u);
+  printf("PASS %ux%u -> %dx%d active=%dx%d post=%d bgr=%d all four corners visible\n",c.w,c.h,LG_WIDTH,LG_HEIGHT,tw,th,g.post,c.bgr);
   if(k==2){
    g.next=0;assert(!m.submit(d,c,0,true));assert(g.dropped==1);
    puts("PASS: three in-flight leases drop frame 4 without blocking");

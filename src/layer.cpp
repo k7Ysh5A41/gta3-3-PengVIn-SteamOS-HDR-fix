@@ -27,6 +27,7 @@
 #include <sys/mman.h>
 #include <sys/un.h>
 #include <algorithm>
+#include "modern.h"
 namespace {
 static void logline(const char *fmt,...){
  const char *dir=getenv("PV_X71_SESSION");if(!dir)return;
@@ -48,8 +49,12 @@ struct Chain {
  std::vector<Slot> slots;int state=-1;bool failed=false;
 };
 struct Module{int kind;light::Words data;};
-struct Variants{VkPipeline p[2];int kind;VkPipelineLayout layout;};
+struct Variants{VkPipeline p[2];int kind;VkPipelineLayout layout;float uiWhite;};
 struct Device{
+ std::map<VkDescriptorSetLayout,unsigned> sceneSets;
+ std::map<VkPipelineLayout,unsigned> sceneLayouts;
+ unsigned setCount=0,layoutCount=0;
+ std::atomic<unsigned> created{0},matched{0},rejected{0},graphics{0},pairs{0},checked{0},ready{0},binds{0},pushes{0};
  std::mutex sceneLock;std::map<VkShaderModule,Module> modules;std::map<VkPipeline,Variants> variants;
  std::atomic<int> brightness{0},seen{-1},uiSeen{0};Tuning tuning=baseline;int lastUI=0;
  unsigned frame=0,missed=0;int lastLight=-2;
@@ -67,6 +72,7 @@ std::map<void*,Instance> instances;
 std::map<void*,std::shared_ptr<Device>> devices;
 template<typename T> Instance instance(T h){std::lock_guard<std::mutex> l(mx);return instances.at(key(h));}
 template<typename T> std::shared_ptr<Device> device(T h){std::lock_guard<std::mutex> l(mx);return devices.at(key(h));}
+#include "layout.inc"
 #include "scene.inc"
 #define TRY(x) do {VkResult r=(x);if(r!=VK_SUCCESS){logline("setup line %d result=%d\n",__LINE__,r);return false;}}while(0)
 #include "capture.inc"
@@ -330,6 +336,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL getI(VkInstance,const char*);
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL getD(VkDevice,const char*);
 #define ENTRY(str,f) if(!strcmp(n,"vk"#str))return (PFN_vkVoidFunction)f
 static PFN_vkVoidFunction common(const char *n){
+ ENTRY(CreateDescriptorSetLayout,makeSceneSet);ENTRY(DestroyDescriptorSetLayout,dropSceneSet);
+ ENTRY(CreatePipelineLayout,makeSceneLayout);ENTRY(DestroyPipelineLayout,dropSceneLayout);
  ENTRY(CreateShaderModule,makeShader);ENTRY(DestroyShaderModule,freeShader);ENTRY(CreateGraphicsPipelines,makeGraphics);ENTRY(DestroyPipeline,freePipeline);ENTRY(CmdBindPipeline,bindScene);ENTRY(CmdPushConstants,pushScene);
  ENTRY(GetDeviceProcAddr,getD);ENTRY(DestroyDevice,dropDevice);ENTRY(CreateSwapchainKHR,makeSwap);ENTRY(DestroySwapchainKHR,dropSwap);ENTRY(QueuePresentKHR,present);return nullptr;
 }
