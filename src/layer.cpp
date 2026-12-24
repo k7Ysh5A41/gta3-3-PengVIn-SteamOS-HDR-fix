@@ -57,6 +57,7 @@ struct Device{
  std::atomic<unsigned> created{0},matched{0},rejected{0},graphics{0},pairs{0},checked{0},ready{0},binds{0},pushes{0};
  std::mutex sceneLock;std::map<VkShaderModule,Module> modules;std::map<VkPipeline,Variants> variants;
  std::atomic<int> brightness{0},seen{-1},uiSeen{0};Tuning tuning=baseline;int lastUI=0;
+ std::mutex reportLock;
  unsigned frame=0,missed=0;int lastLight=-2;
  VkDevice dev{};PFN_vkGetDeviceProcAddr next{}; PFN_vkSetDeviceLoaderData init{}; VkPhysicalDevice gpu{};
  PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR caps{};VkPhysicalDeviceMemoryProperties memory{};
@@ -171,7 +172,7 @@ VKAPI_ATTR VkResult VKAPI_CALL makeSwap(VkDevice h,const VkSwapchainCreateInfoKH
   if(d.caps&&d.caps(d.gpu,ci.surface,&caps)==VK_SUCCESS&&(caps.supportedUsageFlags&both)==both)ci.imageUsage|=both;
   else use=false;
  }
- logline("swapchain %ux%u cs=%d format=%d candidate=%d usage=%x\n",ci.imageExtent.width,ci.imageExtent.height,ci.imageColorSpace,ci.imageFormat,use,ci.imageUsage);
+ invalidateReport(d,"swapchain %ux%u cs=%d format=%d candidate=%d usage=%x\n",ci.imageExtent.width,ci.imageExtent.height,ci.imageColorSpace,ci.imageFormat,use,ci.imageUsage);
  auto r=d.CreateSwapchainKHR(h,&ci,a,out);
  if(!use||r!=VK_SUCCESS)return r;
  auto c=std::make_shared<Chain>();
@@ -225,7 +226,7 @@ VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue q,const VkPresentInfoKHR *p){
  if(surf&&c->rec->post)cmds[num++]=surf->cmd;
  sub.commandBufferCount=num;sub.pCommandBuffers=cmds;sub.signalSemaphoreCount=1;sub.pSignalSemaphores=&slot.ready;
  auto r=d.QueueSubmit(q,1,&sub,slot.fence);
- if(r!=VK_SUCCESS){logline("submit error %d\n",r);c->failed=true;return r;}
+ if(r!=VK_SUCCESS){invalidateReport(d,"submit error %d\n",r);c->failed=true;return r;}
  if(surf){surf->fence=slot.fence;surf->state.store(1);c->rec->index++;}
  if(preview){preview->fence=slot.fence;preview->state.store(1);++c->mirror->gpu.index;}
  if(snap)c->snap->pending=slot.fence;
@@ -234,7 +235,7 @@ VKAPI_ATTR VkResult VKAPI_CALL present(VkQueue q,const VkPresentInfoKHR *p){
  r=d.QueuePresentKHR(q,&info);
  if(r==VK_SUCCESS||r==VK_SUBOPTIMAL_KHR){
   if(active&&c->state!=1){logline("matrix ON X71QN PQ submitted\n");c->state=1;}
- }else{logline("present error %d\n",r);c->failed=true;}
+ }else{invalidateReport(d,"present error %d\n",r);c->failed=true;}
  return r;
 }
 VKAPI_ATTR VkResult VKAPI_CALL makeInstance(const VkInstanceCreateInfo *p,const VkAllocationCallbacks *a,VkInstance *out){

@@ -167,6 +167,42 @@ int main(int argc,char **argv){
  freePipeline(deviceH,plain,nullptr);assert(!d.variants.count(plain));
  assert(d.setCount==1&&d.layoutCount==1);
  sceneTick(d,root);
+ // Same device, same compositor pipeline, new WSI swapchain. Stub WSI
+ // enumeration only, and drive the layer's real scene hooks separately.
+ std::ofstream(std::string(root)+"/panel-ok").close();
+ d.brightness.store(1);
+ d.CreateSwapchainKHR=[](VkDevice,const VkSwapchainCreateInfoKHR*,const VkAllocationCallbacks*,VkSwapchainKHR *out){
+  *out=reinterpret_cast<VkSwapchainKHR>(seq++);return VK_SUCCESS;
+ };
+ d.GetSwapchainImagesKHR=[](VkDevice,VkSwapchainKHR,uint32_t *n,VkImage*){*n=0;return VK_SUCCESS;};
+ VkSwapchainCreateInfoKHR swapInfo{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+ swapInfo.imageExtent={2560,1440};swapInfo.imageArrayLayers=1;
+ swapInfo.imageFormat=VK_FORMAT_A2B10G10R10_UNORM_PACK32;swapInfo.imageColorSpace=VK_COLOR_SPACE_HDR10_ST2084_EXT;
+ swapInfo.imageUsage=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+ auto recreate=[&](){
+  VkSwapchainKHR swap{};assert(makeSwap(deviceH,&swapInfo,nullptr,&swap)==VK_SUCCESS);swapInfo.oldSwapchain=swap;
+ };
+ auto tail=[&](){
+  std::ifstream f(std::string(root)+"/matrix.log");std::stringstream s;s<<f.rdbuf();
+  auto text=s.str();return text.substr(text.rfind("swapchain "));
+ };
+ draw(scene,true);sceneTick(d,root);
+ for(int i=0;i<3;++i){
+  recreate();
+  draw(scene,true);sceneTick(d,root);
+  assert(tail().find("scene status=1 kind=2")!=std::string::npos);
+ }
+ draw(scene,true); // pending evidence from the old chain cannot count
+ recreate();
+ draw(ui,false);sceneTick(d,root);
+ assert(tail().find("scene status=")==std::string::npos);
+ for(int i=1;i<90;++i)sceneTick(d,root);
+ assert(tail().find("scene status=-1")!=std::string::npos);
+ d.brightness.store(0);draw(scene,false);sceneTick(d,root);
+ assert(tail().find("scene status=0 kind=2")!=std::string::npos);
+ d.brightness.store(1);draw(scene,true);sceneTick(d,root);
+ assert(tail().find("scene status=1 kind=2")!=std::string::npos);
+ puts("PASS: repeated WSI reset, same pipeline, stale pushes, UI only, timeout and re-enable");
  std::ifstream logs(std::string(root)+"/matrix.log");std::stringstream summary;summary<<logs.rdbuf();
  assert(summary.str().find("via=live")!=std::string::npos);
  assert(summary.str().find("scene live frame=1")!=std::string::npos);

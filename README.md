@@ -1,18 +1,22 @@
-# PengVIn SteamOS HDR Fix · R13.5
+# PengVIn SteamOS HDR Fix · R13.5 更新
 
-**[下载 v1.1.5 离线安装包](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/releases/download/v1.1.5/PV-X71QN-R13.5.zip)** · [发行说明和校验文件](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/releases/tag/v1.1.5)
+**[下载 PV-HDR-SDR-0f70610.zip](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/raw/refs/heads/main/dist/PV-HDR-SDR-0f70610.zip)** · [官方 PengVIn unstable](https://radicle.network/nodes/oak.radicle.garden/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b/remotes/z6MkkqggdCL9gzKmDcrEYVjT4NW5TbB8E6jmkrnW34sj9oih/history/unstable)
 
-修复新版 PengVIn 能输出 HDR10，但调色面板一直显示「等待匹配」、场景纸白显示「未检测到」的问题。适配已验证的官方 unstable 构建 `7202b57c98f8-0576a887`，同时保留旧合成器支持。目标环境为 Linux x86-64、SteamOS 游戏模式、RX 6950 XT 和连接 DP-1 的 X71QN。LG 副屏和 SteamOS-DualScreen R6.6 只用于可选预览。
+官方 unstable `0f70610` 已通过实机反馈验证。交换链重建后，图层会在下一次匹配到场景时重新上报状态。PNG 截图和 Ctrl+8 副屏预览统一采用 BT.2446 Method C，保留主屏 HDR、HDR JXR 和 HDR 录像。参考 [sorayuki/obs-bt2446](https://github.com/sorayuki/obs-bt2446)，无需 OBS。
 
-## 安装和验证
+## 已有 R13.5 图层
 
-1. 在普通 SteamOS 桌面退出游戏和 PV 启动器。下载 `PV-X71QN-R13.5.zip` 并完整解压到主目录。GitHub 自动生成的 Source code 压缩包需要先运行 `python3 prepare.py` 才能还原二进制组件。
-2. 已安装原生 R11 至 R13.4 的用户在解压目录执行 `bash Install.sh`。保留原有调色、录制和启动配置，无需 sudo。首次使用请先看下方独立入口说明。
-3. 回到游戏模式，用原有入口启动 PV。进入实际 3D 场景后，按主键盘反斜杠打开面板，确认显示「场景已启用」且场景纸白可调。仅显示「X71QN 矩阵已启用」只能确认输出矩阵状态。
+1. 在 SteamOS 桌面退出游戏和启动器，解压上方增量包，在解压目录运行 `bash Update.sh`。已装过单独的 0f70610 修复也可直接更新。兼容使用同一图层的 R13.4 目录。
+2. 进入 3D 场景后用反斜杠键检查场景纸白。按 8 截图，Ctrl+8 打开预览。用 Alt+8 切换到校色前取帧可对比 PNG。跟随显示模式保留主屏色域压缩造成的差异。
+3. 如需回退，退出 PV 后执行 `bash Update.sh --restore`。保留 `~/pv_logs/PV-SDR-rollback.zip` 直到确认无需回退。
 
-安装后可在普通桌面执行 `bash Check.sh --scene`，只读检查当前官方 PV 的着色器。静态检查未命中时，运行时还会核对 Vulkan 模块、采样器布局、管线和绘制参数。独立入口直接使用运行时匹配。若没有匹配，插件保留对应的原始绘制。
+增量包 SHA-256 为 `4138870768bf0daa09ed607561ad9fe155d6e42757d155c2089ea28e210bef65`。此前 v1.1.5 发布附件不含本次修复。
 
-实机已确认上述构建的 HDR 场景管线匹配成功。可在 `~/PV-R13.log` 中检索 `scene status=1` 确认场景管线生效。UI 亮度取决于 PV 是否提供可分离的 UI 层。其他显示器、接口或后续 PV 构建仍需分别验证。
+## 从源码包准备完整安装包
+
+在全新源码目录运行 `python3 prepare.py`，解压生成的 `dist/PV-X71QN-R13.5.zip`。从更早的原生版本升级可用 `bash Install.sh`，首次使用请看独立启动说明。需要重新编译图层和截图程序时，可在准备好 Vulkan 头文件、glslang、SPIRV-Tools 和 JXR 开发库后运行 `bash src/build-sdr.sh`。
+
+本项目针对 Linux x86-64、SteamOS 游戏模式、RX 6950 XT 和连接 DP-1 的 X71QN。静态检查未识别新版本时仍会进行 Vulkan 运行时匹配。进入场景后可在 `~/pv_logs/PV-R13.log` 或 `~/PV-R13.log` 检查 `scene status=1`。
 
 ## LG 副屏预览
 
@@ -21,7 +25,7 @@ LG 保持 2560×1080，预览按 16:9 居中。副屏需要 R6.6 的独立 KDE �
 | 模式 | 取帧点与色彩处理 |
 | --- | --- |
 | 跟随显示（默认） | 读取已经过 X71QN 专属色域映射的 RGB10 帧，用这台屏幕的原色坐标还原亮度与颜色，再为 LG 转成 SDR。保留主屏色域压缩造成的变化。关闭矩阵时直接按 BT.2020 解释。 |
-| 修正前 | 读取场景调色与界面合成后的标准 HDR10 帧，略过专用矩阵。色彩转换沿用 R13.2 截图的 203 nit 参考白与高光压缩。 |
+| 修正前 | 读取场景调色与界面合成后的标准 HDR10 帧，略过专用矩阵。与 PNG 共用 BT.2446 Method C 映射。 |
 
 两者都在 Gamescope 处理和显示器内部处理之前。可以复用主屏的构图与调色，不能复制显示器发出的实际亮度。副屏预览缓冲区为 **1920×1080 SDR**。LG 保持 2560×1080，KWin 将 16:9 全屏窗口居中，两边各留 320 像素。两侧的留白在窗口之外。副屏可用区域较小时，预览按比例缩小。输入画幅不同会在 16:9 画面内部补边，保留完整画面。
 
@@ -46,7 +50,7 @@ GPU 完成缩放和色域映射。满足导出条件时，工作线程通过 DMA
 
 按主键盘 8 同时保存 HDR JXR 和 SDR PNG，面板隐藏也有效。两份文件在 ~/Pictures/PengVIn，文件名含时间与实际输入尺寸。截图取自 PV 的 HDR 交换链，在 X71QN 专用显示矩阵之前，保留场景调节。游戏内已经绘制的界面可能出现在截图中。截图不需要 VAAPI，可与录制并用。一次处理一帧，连续按键可能合并。
 
-JXR 是线性 scRGB RGBA 半浮点，80 nit 对应 1.0。PNG 使用 sRGB，按 203 nit 参考白转换，高光平滑压缩并限制超色域色度。需要支持 HDR 的查看器显示 JXR。使用主屏实际输出尺寸截图，录制输出尺寸独立设置。反斜杠打开面板，PgDn 到第 3 页选择输出分辨率，左右调节，Enter 保存，下次开始录制时生效。
+JXR 是线性 scRGB RGBA 半浮点，80 nit 对应 1.0。PNG 使用 sRGB，按 0.26 增益映射至 225 nit 输入拐点，之后对高光作对数压缩。需要支持 HDR 的查看器显示 JXR。使用主屏实际输出尺寸截图，录制输出尺寸独立设置。反斜杠打开面板，PgDn 到第 3 页选择输出分辨率，左右调节，Enter 保存，下次开始录制时生效。
 
 截图助手使用 Debian libjxr0t64 1.2，许可见 src/JXR-LICENSE.txt。重编译安装 libjxr-dev 和 zlib1g-dev，执行 bash src/build-shot.sh。
 
@@ -94,7 +98,7 @@ bash Install.sh
 
 默认目录为 `~/Videos/PengVIn/`。想存到其他盘，请先在 Dolphin 挂载该盘并创建目录。运行 `bash Check.sh --output "/已存在的绝对目录"` 保存路径。执行 `bash Check.sh --output default` 恢复默认。路径配置位于 `~/.config/PengVIn/recording-r13.txt`。使用跨系统分区前确认它可写、容量充足，录制时不要卸载。
 
-离线包自带 FFmpeg 7.1.6 和 ffprobe。安装时先检查现有工具。如果没有或缺少必要功能，就把专用版安装到 `~/.local/share/PengVIn/native-r3/x71qn-r13.4/`。它们只供此启动器调用，系统软件和其他程序的 PATH 不变。专用版支持 HEVC VAAPI、P010、HDR 标记、Matroska、AAC 和 PulseAudio 系统声音输入。需保留系统提供的 libva.so.2、libva-drm.so.2、libpulse.so.0 和 AMD Mesa 硬编驱动。
+离线包自带 FFmpeg 7.1.6 和 ffprobe。安装时先检查现有工具。如果没有或缺少必要功能，就把专用版安装到 `~/.local/share/PengVIn/native-r3/x71qn-r13.5/`。它们只供此启动器调用，系统软件和其他程序的 PATH 不变。专用版支持 HEVC VAAPI、P010、HDR 标记、Matroska、AAC 和 PulseAudio 系统声音输入。需保留系统提供的 libva.so.2、libva-drm.so.2、libpulse.so.0 和 AMD Mesa 硬编驱动。
 
 若已有的 FFmpeg 通过功能检查却在运行时失败，可退出 PV 后执行 `bash Install.sh --bundled` 强制启用随包版本。运行 `bash Check.sh` 可单独复检。若只提示声音回环不可用，可先在第三页关闭声音试录。若提示缺少渲染节点或硬编初始化失败，需检查本机显卡、驱动和访问权限。检查使用六帧 4K 合成画面，不能测出游戏实际能否维持每秒 60 帧。
 

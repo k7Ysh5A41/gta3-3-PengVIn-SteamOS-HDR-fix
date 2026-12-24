@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <math.h>
+#include "sdr-c.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,15 +61,9 @@ int main(int argc,char **argv){
    double c[3]={1.660491*r-.587641*g-.072850*b,-.124550*r+1.132900*g-.008350*b,-.018151*r-.100579*g+1.118730*b};
    for(int k=0;k<3;k++)rgba[4*i+k]=c[k]/80.;
    rgba[4*i+3]=1;
-   // Shoulder above 101.5 nit. Preserve luminance and hue when reducing out-of-gamut chroma.
-   double Y=(.2627*r+.6780*g+.0593*b)/203.;
-   double L=Y<=.5?Y:1-.5*exp(-2*(Y-.5)),scale=Y>0?L/Y:1;
-   for(int k=0;k<3;k++){
-    double d=c[k]/203.-Y;
-    if(d>0)scale=fmin(scale,(1-L)/d);
-    if(d<0)scale=fmin(scale,-L/d);
-   }
-   for(int k=0;k<3;k++)row[1+3*x+k]=lut[lround(65535*fmin(1,fmax(0,L+scale*(c[k]/203.-Y))))];
+   // JXR above retains the original extended-range RGB values.
+   double scale=sdrScale(r,g,b);
+   for(int k=0;k<3;k++)row[1+3*x+k]=lut[lround(65535*fmin(1,fmax(0,c[k]*scale)))];
   }
   for(int j=3*w;j>3;j--)row[j]-=row[j-3];
  }

@@ -141,6 +141,16 @@ static void VKAPI_CALL pushScene(VkCommandBuffer cmd,VkPipelineLayout layout,VkS
  pending.cmd=nullptr;
  d.CmdPushConstants(cmd,layout,flags,offset,size,data);
 }
+// Control.read_layer invalidates pv-scene at each of these log boundaries.
+// Keep the notification and the deduplication reset ordered against sceneTick.
+// Do not change shader matching, retained pipelines, tuning or the GPU queue.
+template<class... Args>
+static void invalidateReport(Device &d,const char *fmt,Args... args){
+ std::lock_guard<std::mutex> guard(d.reportLock);
+ d.seen.store(-1);d.uiSeen.store(0);
+ d.lastLight=-2;d.lastUI=0;d.missed=0;
+ logline(fmt,args...);
+}
 static void sceneTick(Device &d,const char *path){
  if(!path)return;
  if((++d.frame%5)==1){
@@ -161,6 +171,7 @@ static void sceneTick(Device &d,const char *path){
           d.frame,d.created.load(),d.matched.load(),d.setCount,d.layoutCount,d.graphics.load(),d.pairs.load(),d.checked.load(),
           d.ready.load(),d.binds.load(),d.pushes.load(),d.brightness.load());
  }
+ std::lock_guard<std::mutex> guard(d.reportLock);
  int ui=d.uiSeen.exchange(0);
  if(ui&&ui!=d.lastUI){logline("ui white=%d\n",ui);d.lastUI=ui;}
  int value=d.seen.exchange(-1);

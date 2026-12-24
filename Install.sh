@@ -49,12 +49,12 @@ check(not folder.is_symlink() and (not folder.exists() or folder.is_dir()),'目�
 if arg=='install':
     check(any(all((root/('x71qn-r'+ver)/n).is_file() for n in ('libX71QN.so','X71QN.json')) for ver in ('11','12','13','13.1','13.2','13.3','13.4','13.5')),'需要已安装的 R11、R12 或 R13。')
 items=[
- (folder/'pv-shot','pv-shot',448,None,'b7e6b22be20e89e56b261b68037dbc34e686b664f8d10f134d227cebb8fe84a2'),
+ (folder/'pv-shot','pv-shot',448,None,'24972d54f35bd3319b4f70ee9b1f14ad950454e4bb5b09210fba2b92cd1fd8d2'),
  (folder/'libjpegxr.so.0','libjpegxr.so.0',384,None,'9f1ed8596834738d349b3320e99e39afd59a616e19035ee4d2062f655e16e630'),
  (folder/'libjxrglue.so.0','libjxrglue.so.0',384,None,'db9439c648d9973d3c3d96269e27dd4dd5c0fbbb605d2ecfddaba2263ef63b4b'),
  (folder/'ffmpeg','media/ffmpeg',0o700,None,'b0e933ccb6ff525e28a2e0489b2d1e4a62bdfde421373cb0dcbd24cb9786e98f'),
  (folder/'ffprobe','media/ffprobe',0o700,None,'565e78d2f24fda3e5a1da038d02a91a51bfc9741fc3b17e792eb00d785695619'),
- (folder/'libX71QN.so','libX71QN.so',0o700,None,'1df37149a5495b7b64612c2ca8f101b2bbce63b354443423eb7f046b4581aad5'),
+ (folder/'libX71QN.so','libX71QN.so',0o700,None,'b017a21e08b62a645e0a91b08ed0d24a299fa9f85cecdc86b434e2d33d12ae2f'),
  (folder/'X71QN.json','X71QN.json',0o600,None,'bb002bee472cbe95a3a776af0a8c5fffb3a816702f4b929abedf3b601e591cde'),
  (m/'HardwareMonitor.so','HardwareMonitor/HardwareMonitor.so',0o700,('454a55ea163d9e2a3bf219c0736549f4c0e096b3c4e6d166b158d0bfe627fc5e', '67467149025643ad8a83bfa071c2f38aaf5e632d42e5e19c6f09e213cb2883a9', 'e5c90fb20a968201296126326b5533ad06fc4aef1797964bca3410b9fce4b448', 'b2076e05df8898f7f3e69157ded63afbccd809e0716ce3eddd0e79283e65857f', '8b1426651a3a50cd7e3fa1d915a955a86d1ec2566eb051715c76e7e05f083b56', '5acffe01ff6146398e5cd6b427d93b9f8b805bbebd8d521e11cbf3ee24699f91'),'2b891379da729f0f4e41a90e6abcdbb9278bcc19f908782494c07ee0c37df77f'),
  (dest,'pv-r4.py',0o700,('9b1a44fc2f66651e15f1b44670039a5595c246e1fdb230f955f4be37d7352ed3', '3a52fb7af31c0c4edaf4a438ba7a2788a1f17e5b9958d32e98a534aa117e0c60', 'e8e18b3d694a5a505eca7f94d6296bbd3a19b69b526058cabc0457ce5809a5c8', '8965a091133a1143aa19a0c320df14ebda0af77e61ed8901a595295c8a219e9c', '18272f8d824390284f493756855e16ac2302efbbb4626c6b6cbf3c8c6d8fb110', '9a4ba1bc9c9da5a877eb4476c9204dc8600685ac494c6fe611a02a10ecd96633', '771694c492a63ff29ac9af6f811c542c2023f787ff731153a22c58e685093809', '0fa76e2df652b3e8ea051f4c860e61ae3f08040eb9a9811a0f26a03d2110305a', '71ff4885ab8cc823a1780afdbae638e5e81c939cba21918271af3ad04f39da50'),'4ad7aabf7a031db03d62474f3b704121e5b85539a878cedbf7fce8489e1b7d35'),

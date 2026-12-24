@@ -1,4 +1,7 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#define PV_GLSL
+#include "sdr-c.h"
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Capture RGB10 in the PV layer, never sample the physical screen. Output is
 // XRGB8888/sRGB for the second compositor, including the aspect-ratio bars.
@@ -6,20 +9,26 @@ layout(local_size_x=16,local_size_y=16) in;
 layout(std430,binding=0) readonly buffer Image { uint rgb[]; };
 layout(std430,binding=1) writeonly buffer Output { uint dst[]; };
 layout(push_constant) uniform Params { ivec2 srcSize; ivec2 outSize; uint flags; } p;
+// Each 16x16 workgroup builds a single 4-KiB PQ table. Bilinear filtering
+// in linear light then needs four decodes per invocation instead of twelve.
+shared float nits[1024];
+void preparePQ() {
+    uvec4 codes = gl_LocalInvocationIndex + uvec4(0,256,512,768);
+    vec4 t=pow(vec4(codes)/1023.,vec4(32./2523.));
+    vec4 v=10000.*pow(max(t-3424./4096.,vec4(0.))/(2413./128.-2392./128.*t),vec4(16384./2610.));
+    for(int i=0;i<4;i++) nits[codes[i]]=v[i];
+    barrier();
+}
 vec3 pixel(ivec2 xy) {
     xy=clamp(xy,ivec2(0),p.srcSize-1);
     uint v=rgb[xy.x+xy.y*p.srcSize.x];
-    vec3 c=vec3((uvec3(v)>>uvec3(0,10,20))&1023u)/1023.;
+    vec3 c=vec3(nits[v&1023u],nits[(v>>10)&1023u],nits[(v>>20)&1023u]);
     return (p.flags&1u)==0?c:c.bgr;
 }
-vec3 source(vec2 uv) {
-    vec2 xy=uv*vec2(p.srcSize)-.5;
+vec3 source(vec2 xy) {
     ivec2 a=ivec2(floor(xy));vec2 f=fract(xy);
-    // Interpolate PQ codes before EOTF. This keeps edge detail during reduction.
-    vec3 pq=mix(mix(pixel(a),pixel(a+ivec2(1,0)),f.x),
-                mix(pixel(a+ivec2(0,1)),pixel(a+ivec2(1,1)),f.x),f.y);
-    vec3 t=pow(pq,vec3(32./2523.));
-    vec3 c=10000.*pow(max(t-3424./4096.,vec3(0.))/(2413./128.-2392./128.*t),vec3(16384./2610.));
+    vec3 c=mix(mix(pixel(a),pixel(a+ivec2(1,0)),f.x),
+               mix(pixel(a+ivec2(0,1)),pixel(a+ivec2(1,1)),f.x),f.y);
     if((p.flags&2u)==0)return c;
     // Post-matrix values are encoded for X71QN primaries. Transform those
     // primaries back into BT.2020 without undoing the panel gamut clipping.
@@ -28,24 +37,20 @@ vec3 source(vec2 uv) {
                 dot(c,vec3(.00306529,.04218928,.95474542)));
 }
 vec3 sdr(vec3 x){
-    // Same 203 nit reference and soft shoulder as the paired SDR screenshots.
-    vec3 c=vec3(dot(x,vec3(1.660491,-.587641,-.072850)),
-                dot(x,vec3(-.124550,1.132900,-.008350)),
-                dot(x,vec3(-.018151,-.100579,1.118730)))/203.;
-    float y=dot(x,vec3(.2627,.6780,.0593))/203.;
-    float l=y<=.5?y:1.-.5*exp(-2.*(y-.5));
-    vec3 d=c-y;
-    float s=min(l/max(y,1e-8),min((1.-l)/max(max(max(d.r,d.g),d.b),1e-8),
-                                   l/max(max(max(-d.r,-d.g),-d.b),1e-8)));
-    vec3 v=clamp(l+d*s,0.,1.);
+    vec3 rgb709=vec3(dot(x,vec3(1.660491,-.587641,-.072850)),
+                     dot(x,vec3(-.124550,1.132900,-.008350)),
+                     dot(x,vec3(-.018151,-.100579,1.118730)));
+    vec3 v=clamp(rgb709*sdrScale(x.r,x.g,x.b),0.,1.);
     return mix(1.055*pow(v,vec3(1./2.4))-.055,12.92*v,lessThanEqual(v,vec3(.0031308)));
 }
 void main(){
+    preparePQ(); // all invocations, even those outside the last partial tile
     ivec2 q=ivec2(gl_GlobalInvocationID.xy);
     if(any(greaterThanEqual(q,p.outSize)))return;
     vec2 factor=vec2(p.outSize)/vec2(p.srcSize);
     vec2 uv=(vec2(q)+.5-.5*vec2(p.outSize))/(vec2(p.srcSize)*min(factor.x,factor.y))+.5;
     vec3 color=vec3(0.);
-    if(all(greaterThanEqual(uv,vec2(0)))&&all(lessThan(uv,vec2(1))))color=sdr(source(uv));
+    if(all(greaterThanEqual(uv,vec2(0)))&&all(lessThan(uv,vec2(1))))
+        color=sdr(source(all(equal(p.srcSize,p.outSize)) ? vec2(q) : uv*vec2(p.srcSize)-.5));
     dst[q.x+p.outSize.x*q.y]=packUnorm4x8(vec4(color.bgr,1.));
 }

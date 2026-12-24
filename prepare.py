@@ -19,7 +19,7 @@ if sha(original)!='cdc0993f48d944c320e905427308cda18a742980c4f248812ec1c2b095dbf
     raise SystemExit('R13.2 component checksum mismatch')
 with zipfile.ZipFile(io.BytesIO(original)) as z:
     for name in ['media/ffmpeg_7.1.6.orig.tar.xz','media/ffmpeg','media/ffprobe',
-                 'libjxrglue.so.0','libjpegxr.so.0','pv-shot']:
+                 'libjxrglue.so.0','libjpegxr.so.0']:
         install(name,z.read('PV-X71QN-R13.2/'+name))
 payload=P('dist/R13.5-components.zip').read_bytes()
 if sha(payload)!='438da3142faab6612557f25389d5ed04273d4a09118c44000334b2b08a6235fb':
@@ -28,7 +28,14 @@ with zipfile.ZipFile(io.BytesIO(payload)) as z:
     for name in z.namelist():
         if P(name).is_absolute() or '..' in P(name).parts:
             raise SystemExit('Unexpected component name')
-        install(name,z.read(name))
+        if name not in ('libX71QN.so','src/mirror.h'):
+            install(name,z.read(name))
+patch=P('dist/PV-HDR-SDR-0f70610.zip').read_bytes()
+if sha(patch)!='4138870768bf0daa09ed607561ad9fe155d6e42757d155c2089ea28e210bef65':
+    raise SystemExit('SDR patch checksum mismatch')
+with zipfile.ZipFile(io.BytesIO(patch)) as z:
+    for name in ('pv-shot','libX71QN.so','Update.sh'):
+        install(name,z.read('PV-HDR-SDR-0f70610/'+name))
 expected=P('dist/SHA256SUMS').read_bytes()
 installer=P('Install.sh').read_bytes()
 subprocess.run([sys.executable,'package.py','--build'],check=True)

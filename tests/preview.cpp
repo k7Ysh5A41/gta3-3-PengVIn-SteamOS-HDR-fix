@@ -36,7 +36,8 @@ int main(int argc,char **argv){
   assert(a.memoryTypeIndex<d.memory.memoryTypeCount);
   VkDeviceMemory m;VK(d.AllocateMemory(d.dev,&a,nullptr,&m));return m;
  };
- Chain c{};c.w=argc>1?atoi(argv[1]):320;c.h=180;
+ Chain c{};c.w=argc>1?atoi(argv[1]):320;c.h=argc>2?atoi(argv[2]):180;
+ bool chart=argc>3;
  VkBufferCreateInfo b{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};b.size=c.w*c.h*4;
  b.usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT;
  VK(d.CreateBuffer(d.dev,&b,nullptr,&c.buf));
@@ -78,9 +79,14 @@ int main(int argc,char **argv){
  void *mapped;VK(d.MapMemory(d.dev,c.mem,0,b.size,0,&mapped));
  auto src=(uint32_t*)mapped;
  unsigned char slots[6];
- for(int k=0;k<6;k++){
+ for(int k=0;k<(chart?4:6);k++){
   c.bgr=k%2;g.post=k>=2;
-  for(unsigned i=0;i<c.w*c.h;i++){
+  if(chart){
+   auto f=fopen(argv[3],"rb");assert(f&&fread(src,4,c.w*c.h,f)==c.w*c.h);fclose(f);
+   if(c.bgr)for(unsigned i=0;i<c.w*c.h;i++){
+    auto v=src[i];src[i]=(v&0xc00ffc00u)|((v&1023u)<<20)|((v>>20)&1023u);
+   }
+  }else for(unsigned i=0;i<c.w*c.h;i++){
    unsigned x=i%c.w, y=i/c.w, band=x*4/c.w;
    unsigned r=pq(!band?0:band==1?20:band==2?203:420),v=band==3?0:r;
    if(x==0||x==c.w-1||y==0||y==c.h-1)r=v=pq(203);
@@ -95,18 +101,23 @@ int main(int argc,char **argv){
   pollfd po{fd[1],POLLIN,0};assert(poll(&po,1,2000)>0);
   auto &i=slots[k];assert(recv(fd[1],&i,1,0)==1&&i<3);
   auto *out=(uint32_t*)m.maps[i];
+  if(chart){
+   auto f=fopen(("frame"+std::to_string(k)+".bgra").c_str(),"wb");
+   assert(f&&fwrite(out,1,LG_BYTES,f)==LG_BYTES);fclose(f);
+  }else{
   int tw=c.w==240?1440:1920,th=c.w==480?720:1080;
   int left=(LG_WIDTH-tw)/2,top=(LG_HEIGHT-th)/2;
   auto *p=out+540*LG_WIDTH+left;
   auto gray=p[3*tw/8]&255, light=p[5*tw/8]&255, red=p[7*tw/8];
-  assert(p[tw/8]==0xff000000u&&gray>80&&gray<100&&light>225&&light<240);
+  assert(p[tw/8]==0xff000000u&&gray>=63&&gray<=66&&light>=190&&light<=194);
   assert(((red>>16)&255)==255&&(red&255)<210);
   for(int y: {top,top+th-1}){
-   for(int x: {left,left+tw-1})assert((out[y*LG_WIDTH+x]&255)>225);
+   for(int x: {left,left+tw-1})assert((out[y*LG_WIDTH+x]&255)>=190);
   }
   if(left)assert(p[-1]==0xff000000u&&p[tw]==0xff000000u);
   if(top)assert(out[(top-1)*LG_WIDTH+960]==0xff000000u&&out[(top+th)*LG_WIDTH+960]==0xff000000u);
   printf("PASS %ux%u -> %dx%d active=%dx%d post=%d bgr=%d all four corners visible\n",c.w,c.h,LG_WIDTH,LG_HEIGHT,tw,th,g.post,c.bgr);
+  }
   if(k==2){
    g.next=0;assert(!m.submit(d,c,0,true));assert(g.dropped==1);
    puts("PASS: three in-flight leases drop frame 4 without blocking");
