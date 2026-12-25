@@ -1,5 +1,15 @@
 # PengVIn SteamOS HDR Fix · R13.5 更新
 
+## PV-OBS 1.1 · SteamOS 游戏模式直采
+
+[下载安装包](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/raw/refs/heads/main/dist/PV-OBS-1.1.zip) · [安装、还原与诊断](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/tree/main/capture/pv-obs)
+
+已有适配的 native-r3 环境请退出 PV 和 OBS，解压 PV-OBS-1.1.zip 后在包内运行 `bash Install.sh`。从普通 OBS 添加「PV 游戏画面 (SDR)」，默认跟随 OBS，声音单独采集。安装过 1.0 可直接升级。切勿再用下方旧增量包覆盖直采图层。首次安装先准备好兼容的 HDR 环境，独立启动模式不适用。
+
+在 RX 6950 XT 双屏环境中，使用者已反馈 1.1 采集正常。暂无新版逐帧测量。SDR 截图、录像和 XeSS FG 每一帧的覆盖率仍需分别实测。升级会移除三个旧采集入口，保留普通 OBS 和浏览器资料。还原用包内 `bash Install.sh --restore`。
+
+## 基础 HDR 安装与历史更新
+
 **[下载 PV-HDR-SDR-0f70610.zip](https://github.com/k7Ysh5A41/gta3-3-PengVIn-SteamOS-HDR-fix/raw/refs/heads/main/dist/PV-HDR-SDR-0f70610.zip)** · [官方 PengVIn unstable](https://radicle.network/nodes/oak.radicle.garden/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b/remotes/z6MkkqggdCL9gzKmDcrEYVjT4NW5TbB8E6jmkrnW34sj9oih/history/unstable)
 
 官方 unstable `0f70610` 已通过实机反馈验证。交换链重建后，图层会在下一次匹配到场景时重新上报状态。PNG 截图和 Ctrl+8 副屏预览统一采用 BT.2446 Method C，保留主屏 HDR、HDR JXR 和 HDR 录像。参考 [sorayuki/obs-bt2446](https://github.com/sorayuki/obs-bt2446)，无需 OBS。
